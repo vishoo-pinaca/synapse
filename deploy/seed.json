@@ -1,0 +1,13 @@
+{
+  "workspace": { "name": "Pinaca", "timezone": "Asia/Kolkata", "digest_hour": 9, "auto_assign": false },
+  "owner_email": "ujjawal.jain@pinaca.org",
+  "people": [
+    { "name": "Ujjawal Jain", "email": "ujjawal.jain@pinaca.org", "slack_name": "Ujjawal Jain", "whatsapp_number": "+919891895050", "preferred_channel": "email", "is_me": true },
+    { "name": "Rohit", "muted": true },
+    { "name": "Sachin", "muted": true },
+    { "name": "Sahil", "muted": true },
+    { "name": "Rahul", "muted": true },
+    { "name": "Tatsat", "muted": true },
+    { "name": "Rohan", "muted": true }
+  ]
+}

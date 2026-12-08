@@ -3,12 +3,21 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 
 /**
- * Models are configurable per deployment. MAIN reads messages that passed the
- * filter and answers questions; FAST screens every inbound message cheaply.
- * Set AI_MODEL_MAIN=claude-sonnet-5-5 to cut extraction cost.
+ * Models and effort are configurable per deployment, so a test key and a
+ * production key can run the same code. MAIN extracts tasks and answers
+ * questions; FAST screens every inbound message.
+ *
+ * Defaults are the cheapest setup (Claude Haiku 5.5 at low effort) for testing.
+ * For production quality, set e.g. AI_MODEL_MAIN=claude-opus-5-5 (or
+ * claude-sonnet-5-5) and AI_EFFORT_MAIN=medium.
  */
-export const MODEL_MAIN = process.env.AI_MODEL_MAIN ?? "claude-opus-5-5";
+export const MODEL_MAIN = process.env.AI_MODEL_MAIN ?? "claude-haiku-5-5";
 export const MODEL_FAST = process.env.AI_MODEL_FAST ?? "claude-haiku-5-5";
+type Effort = "low" | "medium" | "high";
+const effort = (v: string | undefined, fallback: Effort): Effort =>
+  v === "low" || v === "medium" || v === "high" ? v : fallback;
+const EFFORT_MAIN = effort(process.env.AI_EFFORT_MAIN, "low");
+const EFFORT_FAST = effort(process.env.AI_EFFORT_FAST, "low");
 
 // Server-side refusal fallback is available on the Opus/Sonnet 5.5 line, not Haiku.
 const supportsFallbacks = (model: string) => /^claude-(opus|sonnet|fable)-/.test(model);
@@ -40,7 +49,7 @@ async function structured<T extends z.ZodType>(opts: {
   user: string;
   schema: T;
   maxTokens: number;
-  effort: "low" | "medium" | "high";
+  effort: Effort;
 }): Promise<z.infer<T>> {
   const fallbacks = supportsFallbacks(opts.model);
   const response = await anthropic().beta.messages.parse({
@@ -79,7 +88,7 @@ export function filterMessage(msg: InboundMessage, ctx: WorkspaceContext): Promi
     user: `Founder: ${ctx.ownerName}\n\n${formatMessage(msg)}`,
     schema: FilterResult,
     maxTokens: 1024,
-    effort: "low",
+    effort: EFFORT_FAST,
   });
 }
 
@@ -114,8 +123,8 @@ export async function extractTasks(msg: InboundMessage, ctx: WorkspaceContext): 
     system: EXTRACT_SYSTEM,
     user: `Founder: ${ctx.ownerName}\nTime zone: ${ctx.timezone}\nTeam:\n${team || "- (none yet)"}\n\n${formatMessage(msg)}`,
     schema: Extraction,
-    maxTokens: 8000,
-    effort: "medium",
+    maxTokens: 4000,
+    effort: EFFORT_MAIN,
   });
   return result.tasks;
 }
@@ -140,7 +149,7 @@ export async function findDuplicate(
     user: `New task:\ntitle: ${candidate.title}\ndetails: ${candidate.details ?? "-"}\n\nExisting tasks:\n${list}`,
     schema: DuplicateVerdict,
     maxTokens: 512,
-    effort: "low",
+    effort: EFFORT_FAST,
   });
   return existing.some((t) => t.id === verdict.duplicate_of) ? verdict.duplicate_of : null;
 }
