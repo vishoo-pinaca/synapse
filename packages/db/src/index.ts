@@ -1,0 +1,43 @@
+import pg from "pg";
+
+export type Db = pg.PoolClient;
+
+let appPool: pg.Pool | undefined;
+
+/** Pool connected as the restricted `ftm_app` role (row-level security applies). */
+export function pool(): pg.Pool {
+  appPool ??= new pg.Pool({ connectionString: required("DATABASE_URL"), max: 10 });
+  return appPool;
+}
+
+/**
+ * Run `fn` in a transaction scoped to one workspace. Postgres row-level
+ * security then hides every row that belongs to any other workspace.
+ */
+export async function withWorkspace<T>(workspaceId: string, fn: (db: Db) => Promise<T>): Promise<T> {
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.workspace_id', $1, true)", [workspaceId]);
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Lists workspace ids. `workspaces` is a global table, so no tenant scope is needed. */
+export async function listWorkspaces(): Promise<{ id: string; timezone: string; digest_hour: number }[]> {
+  const { rows } = await pool().query("SELECT id, timezone, digest_hour FROM workspaces");
+  return rows;
+}
+
+export function required(name: string): string {
+  const v = process.env[name];
+  if (!v) throw new Error(`Missing environment variable ${name}`);
+  return v;
+}
