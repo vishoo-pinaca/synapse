@@ -1,0 +1,47 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { pool, withUser, withWorkspace } from "@ftm/db";
+import { exchangeGoogleCode, saveConnection, verify } from "@ftm/integrations";
+import { STATE_COOKIE, sessionCookie } from "../../../../../lib/session";
+
+export async function GET(req: NextRequest) {
+  const base = process.env.PUBLIC_URL!;
+  const code = req.nextUrl.searchParams.get("code");
+  const state = verify<{ nonce: string }>(req.cookies.get(STATE_COOKIE)?.value);
+  if (!code || !state || state.nonce !== req.nextUrl.searchParams.get("state")) {
+    return NextResponse.redirect(`${base}/?error=signin`);
+  }
+
+  const { info, credentials } = await exchangeGoogleCode(code);
+  const email = info.email.toLowerCase();
+
+  // Find or create the user.
+  const { rows } = await pool().query(
+    `INSERT INTO users (email, name, google_sub) VALUES ($1, $2, $3)
+     ON CONFLICT (email) DO UPDATE SET google_sub = EXCLUDED.google_sub, name = COALESCE(users.name, EXCLUDED.name)
+     RETURNING id`,
+    [email, info.name ?? null, info.sub],
+  );
+  const userId: string = rows[0].id;
+
+  // Their workspace, or a new one: each founder who signs up gets their own.
+  let workspaceId: string | undefined = await withUser(userId, async (db) =>
+    (await db.query(`SELECT workspace_id FROM memberships WHERE user_id = $1 ORDER BY role = 'owner' DESC LIMIT 1`, [userId])).rows[0]?.workspace_id,
+  );
+  if (!workspaceId) {
+    workspaceId = (await pool().query(`INSERT INTO workspaces (name) VALUES ($1) RETURNING id`, [info.hd ?? email])).rows[0].id as string;
+    await withWorkspace(workspaceId, async (db) => {
+      await db.query(`INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`, [workspaceId, userId]);
+      await db.query(
+        `INSERT INTO people (workspace_id, name, email, preferred_channel, is_me) VALUES ($1, $2, $3, 'email', true)`,
+        [workspaceId, info.name ?? email, email],
+      );
+    });
+  }
+
+  await saveConnection(workspaceId, "google", email, credentials);
+
+  const res = NextResponse.redirect(`${base}/`);
+  res.cookies.set(sessionCookie({ userId, workspaceId }));
+  res.cookies.delete(STATE_COOKIE);
+  return res;
+}

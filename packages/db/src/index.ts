@@ -41,3 +41,20 @@ export function required(name: string): string {
   if (!v) throw new Error(`Missing environment variable ${name}`);
   return v;
 }
+
+/** Run `fn` scoped to one user (used at sign-in to find their workspaces). */
+export async function withUser<T>(userId: string, fn: (db: Db) => Promise<T>): Promise<T> {
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.user_id', $1, true)", [userId]);
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}

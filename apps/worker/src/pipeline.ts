@@ -88,7 +88,7 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
           [
             workspaceId, t.title, t.details, ownerId ?? ctx.meId, waitingOnId, msg.source, row.permalink,
-            parseDue(t.due), t.priority, needsReview ? "suggested" : "todo", t.tags, t.confidence,
+            parseDue(t.due, ctx.ai.timezone), t.priority, needsReview ? "suggested" : "todo", t.tags, t.confidence,
           ],
         );
         const taskId = rows[0].id;
@@ -145,8 +145,28 @@ function resolvePerson(ctx: LoadedContext, name: string | null): string | null {
   return ctx.people.find((p) => p.name.toLowerCase() === n)?.id ?? null;
 }
 
-function parseDue(due: string | null): Date | null {
+/**
+ * The model gives dates in the workspace's time zone. A bare date means end of
+ * that working day (18:00 local); a datetime without an offset is local time.
+ */
+export function parseDue(due: string | null, timeZone: string): Date | null {
   if (!due) return null;
-  const d = new Date(due);
-  return Number.isNaN(d.getTime()) ? null : d;
+  if (/[zZ]|[+-]\d\d:?\d\d$/.test(due)) {
+    const d = new Date(due);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const m = due.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (!m) return null;
+  const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4] ?? "18", m[5] ?? "00"].map(Number);
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  return new Date(guess - tzOffsetMs(guess, timeZone));
+}
+
+function tzOffsetMs(utcMs: number, timeZone: string): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(utcMs)).map((p) => [p.type, p.value]),
+  );
+  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  return asUtc - utcMs;
 }

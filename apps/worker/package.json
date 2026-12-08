@@ -7,12 +7,14 @@
   "scripts": {
     "build": "tsc -p .",
     "typecheck": "tsc -p . --noEmit",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "node --test dist/*.test.js"
   },
   "dependencies": {
     "@ftm/ai": "workspace:*",
     "@ftm/db": "workspace:*",
-    "bullmq": "^5.34.0"
+    "bullmq": "^5.34.0",
+    "@ftm/integrations": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
