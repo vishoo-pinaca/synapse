@@ -1,0 +1,7 @@
+# Local testing on your own computer: the app at http://localhost:3000, no HTTPS proxy.
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+services:
+  web:
+    ports: ["3000:3000"]
+  caddy:
+    profiles: ["server-only"]   # not started locally

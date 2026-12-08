@@ -15,7 +15,7 @@ export function sessionCookie(s: Session) {
     name: SESSION_COOKIE,
     value: sign(s, THIRTY_DAYS),
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: (process.env.PUBLIC_URL ?? "").startsWith("https:"),
     sameSite: "lax" as const,
     path: "/",
     maxAge: THIRTY_DAYS,
@@ -25,5 +25,5 @@ export function sessionCookie(s: Session) {
 /** Short-lived signed state for OAuth round trips (CSRF protection). */
 export const STATE_COOKIE = "ftm_oauth_state";
 export function stateCookie(value: string) {
-  return { name: STATE_COOKIE, value, httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", maxAge: 600 };
+  return { name: STATE_COOKIE, value, httpOnly: true, secure: (process.env.PUBLIC_URL ?? "").startsWith("https:"), sameSite: "lax" as const, path: "/", maxAge: 600 };
 }
