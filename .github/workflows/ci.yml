@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Build, unit tests and end-to-end check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: ftm
+          POSTGRES_USER: ftm_owner
+          POSTGRES_PASSWORD: ownerpw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ftm_owner -d ftm" --health-interval 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_OWNER_URL: postgres://ftm_owner:ownerpw@localhost:5432/ftm
+      DATABASE_URL: postgres://ftm_app:apppw@localhost:5432/ftm
+      APP_DB_PASSWORD: apppw
+      REDIS_URL: redis://localhost:6379
+      ENCRYPTION_KEY: "2222222222222222222222222222222222222222222222222222222222222222"
+      SESSION_SECRET: ci-session-secret
+      SLACK_SIGNING_SECRET: ci-slack-secret
+      PUBLIC_URL: http://localhost:3077
+      BASE_URL: http://localhost:3077
+      ANTHROPIC_API_KEY: test
+      ANTHROPIC_BASE_URL: http://localhost:4011
+      GOOGLE_CLIENT_ID: x
+      GOOGLE_CLIENT_SECRET: y
+      SLACK_CLIENT_ID: a
+      SLACK_CLIENT_SECRET: b
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm -r build
+      - name: Typecheck
+        run: pnpm -r typecheck
+      - name: Unit tests
+        run: pnpm -r --if-present test
+      - name: Migrate and seed
+        run: |
+          node packages/db/dist/migrate.js
+          node packages/db/dist/seed.js deploy/seed.json
+      - name: End-to-end check
+        run: |
+          node e2e/fake-claude.mjs 2> fake-claude.log &
+          node apps/worker/dist/index.js > worker.log 2>&1 &
+          (cd apps/web && npx next start -p 3077 > ../../web.log 2>&1 &)
+          node e2e/steps.mjs
+      - name: Logs on failure
+        if: failure()
+        run: tail -n 100 fake-claude.log worker.log web.log || true
+
+  docker:
+    name: Docker build and start
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test settings
+        run: |
+          cp .env.example .env
+          sed -i \
+            -e 's#^PUBLIC_URL=.*#PUBLIC_URL=http://localhost:3000#' \
+            -e 's#^DOMAIN=.*#DOMAIN=localhost#' \
+            -e 's#^OWNER_DB_PASSWORD=.*#OWNER_DB_PASSWORD=ownerpw#' \
+            -e 's#^APP_DB_PASSWORD=.*#APP_DB_PASSWORD=apppw#' \
+            -e "s#^ENCRYPTION_KEY=.*#ENCRYPTION_KEY=$(openssl rand -hex 32)#" \
+            -e "s#^SESSION_SECRET=.*#SESSION_SECRET=$(openssl rand -hex 32)#" \
+            -e 's#^ANTHROPIC_API_KEY=.*#ANTHROPIC_API_KEY=test#' .env
+      - name: Build images
+        run: docker compose -f docker-compose.yml -f docker-compose.local.yml build
+      - name: Start
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+          docker compose -f docker-compose.yml -f docker-compose.local.yml run --rm migrate node dist/seed.js /seed.json
+      - name: Health check
+        run: |
+          for i in $(seq 1 60); do curl -fsS http://localhost:3000/api/health && exit 0; sleep 2; done
+          exit 1
+      - name: Sign-in page renders
+        run: curl -fsS http://localhost:3000/ | grep -q "Sign in with Google"
+      - name: Worker is running
+        run: |
+          sleep 5
+          docker compose -f docker-compose.yml -f docker-compose.local.yml logs worker | grep -q "worker started"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.local.yml logs --tail 100

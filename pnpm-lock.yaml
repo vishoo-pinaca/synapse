@@ -61,6 +61,15 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
+  e2e:
+    dependencies:
+      '@ftm/integrations':
+        specifier: workspace:*
+        version: link:../packages/integrations
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
+
   packages/ai:
     dependencies:
       '@anthropic-ai/sdk':

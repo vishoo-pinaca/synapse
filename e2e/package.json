@@ -1,0 +1,6 @@
+{
+  "name": "@ftm/e2e",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@ftm/integrations": "workspace:*", "pg": "^8.13.1" }
+}
