@@ -6,10 +6,11 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Tasks",
+  title: "Synapse",
   description: "Every task from Gmail, Slack and WhatsApp in one place",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Tasks", statusBarStyle: "default" },
+  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  appleWebApp: { capable: true, title: "Synapse", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = { themeColor: "#F6F6F3", width: "device-width", initialScale: 1, viewportFit: "cover" };

@@ -4,9 +4,10 @@ import { placeAt, useDnd, withPlaceholder, type DropResult } from "./dnd";
 import { TaskSheet } from "./TaskSheet";
 import { CaptureBar, CaptureSheet } from "./Capture";
 import { Icon } from "./Icon";
-import { dueLabel, isOverdue, SOURCE_LABEL, type Data, type Person, type Task } from "./model";
+import { Apps } from "./Apps";
+import { dueLabel, isOverdue, originLabel, type Data, type Person, type Task } from "./model";
 
-type Tab = "today" | "board" | "inbox" | "ask";
+type Tab = "today" | "board" | "inbox" | "ask" | "apps";
 type Area = "all" | "work" | "personal";
 
 const COLUMNS: { status: Task["status"]; label: string; color: string }[] = [
@@ -50,8 +51,24 @@ export function App({ firstName }: { firstName: string }) {
     toastTimer.current = setTimeout(() => setToast(null), undo ? 6000 : 3500);
   }, []);
 
+  const [assigned, setAssigned] = useState<AssignedTask[]>([]);
+  const firstLoad = useRef(true);
   const load = useCallback(async () => {
-    try { setData(await call("/api/tasks/list")); } catch (e) { say((e as Error).message); }
+    try {
+      const d: Data = await call("/api/tasks/list");
+      setData(d);
+      if (firstLoad.current) {
+        firstLoad.current = false;
+        const q = new URLSearchParams(window.location.search);
+        if (q.get("connected") || q.get("error")) {
+          setTab("apps");
+          window.history.replaceState(null, "", "/");
+          if (q.get("connected")) say("Connected");
+          if (q.get("error")) say("That did not work. Please try again.");
+        } else if (d.connections.length === 0 && d.tasks.length === 0) setTab("apps");
+      }
+      setAssigned((await call("/api/assigned")).tasks);
+    } catch (e) { say((e as Error).message); }
   }, [say]);
 
   const dnd = useDnd((r) => void onDrop(r));
@@ -139,7 +156,7 @@ export function App({ firstName }: { firstName: string }) {
         <div className="top-inner">
           <div className="top-row">
             <div>
-              <div className="date">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: tz })}</div>
+              <div className="date"><span style={{ color: "#2F4FD8", fontWeight: 700 }}>Synapse</span> · {now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: tz })}</div>
               <h1>{greet}, {firstName}</h1>
               <div className="summary">
                 {data ? `${todayAll.length} on today's list${overdue ? `, ${overdue} overdue` : ""}${suggested.length ? `, ${suggested.length} to review` : ""}` : "Loading…"}
@@ -158,6 +175,7 @@ export function App({ firstName }: { firstName: string }) {
               Review {suggested.length > 0 && <span className="badge">{suggested.length}</span>}
             </button>
             <button className="tab" role="tab" aria-selected={tab === "ask"} onClick={() => setTab("ask")}>Ask</button>
+            <button className="tab" role="tab" aria-selected={tab === "apps"} onClick={() => setTab("apps")}>Apps</button>
           </nav>
         </div>
       </header>
@@ -196,6 +214,30 @@ export function App({ firstName }: { firstName: string }) {
                 ),
               )}
             </div>
+
+            {assigned.length > 0 && (
+              <>
+                <div className="section-head"><h2>Given to you by others</h2><span className="hint">{assigned.length}</span></div>
+                <div className="list" data-testid="assigned">
+                  {assigned.map((a) => (
+                    <div key={a.id} className="card" style={{ cursor: "default" }}>
+                      <div className="body">
+                        <div className="title" style={a.status === "done" ? { textDecoration: "line-through", color: "#5B606B" } : undefined}>{a.title}</div>
+                        <div className="meta"><span>From {a.assigned_by}</span>{a.due_at && <span>· {dueLabel(a.due_at, tz)}</span>}</div>
+                      </div>
+                      <select className="select" style={{ height: 34, fontSize: 13 }} aria-label={`Status of ${a.title}`} value={a.status}
+                        onChange={async (e) => {
+                          const status = e.target.value as AssignedTask["status"];
+                          setAssigned((xs) => xs.map((x) => (x.id === a.id ? { ...x, status } : x)));
+                          try { await call("/api/assigned", { id: a.id, status }); } catch (err) { say((err as Error).message); void load(); }
+                        }}>
+                        <option value="todo">To do</option><option value="in_progress">In progress</option><option value="waiting">Waiting</option><option value="done">Done</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
 
             {delegated.length > 0 && (
               <>
@@ -239,7 +281,8 @@ export function App({ firstName }: { firstName: string }) {
             onDismiss={(t) => patchTask(t.id, { status: "dismissed" }, "Dismissed", () => void patchTask(t.id, { status: "suggested" }))} />
         )}
 
-        {data && tab === "ask" && <Ask data={data} tz={tz} onOpen={setOpenId} say={say} onChanged={load} />}
+        {data && tab === "ask" && <Ask data={data} tz={tz} onOpen={setOpenId} say={say} />}
+        {data && tab === "apps" && <Apps data={data} say={say} onChanged={load} firstRun={data.connections.length === 0 && data.tasks.length === 0} />}
       </main>
 
       <button className="fab" aria-label="Quick capture" onClick={() => setCaptureOpen(true)}><Icon name="plus" size={24} /></button>
@@ -265,6 +308,8 @@ export function App({ firstName }: { firstName: string }) {
     </div>
   );
 }
+
+interface AssignedTask { id: string; title: string; status: "todo" | "in_progress" | "waiting" | "done"; priority: string; due_at: string | null; source: string; assigned_by: string }
 
 function ownerFields(people: Person[], ownerId: string | null) {
   const p = people.find((x) => x.id === ownerId);
@@ -302,7 +347,7 @@ function TaskCard({ t, tz, dnd, container, rank, compact, onOpen, onDone, onKey 
           {t.priority === "high" && !compact && <span className="pill high">High</span>}
           {t.status === "waiting" && <span className="pill waiting">Waiting{t.waiting_on_name ? ` on ${t.waiting_on_name}` : ""}</span>}
           {t.owner_id && !t.owner_is_me && <span>{t.owner_name}</span>}
-          <span className="pill src">{SOURCE_LABEL[t.source] ?? t.source}</span>
+          <span className="pill src">{originLabel(t)}</span>
           {t.duplicates > 0 && <span title="Also arrived on another channel">+{t.duplicates}</span>}
         </div>
       </div>
@@ -339,7 +384,7 @@ function Review({ tasks, people, tz, onOpen, onAccept, onDismiss }: {
             <article key={t.id} className="suggest">
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <button className="btn ghosty" style={{ padding: 0, height: "auto", fontSize: 16, fontWeight: 600, color: "#15171C", textAlign: "left" }} onClick={() => onOpen(t.id)}>{t.title}</button>
-                <span className="pill src">{SOURCE_LABEL[t.source] ?? t.source}</span>
+                <span className="pill src">{originLabel(t)}</span>
               </div>
               <div className="meta" style={{ fontSize: 12, color: "#5B606B", display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {t.from_name && <span>From {t.from_name}</span>}
@@ -369,13 +414,11 @@ function Review({ tasks, people, tz, onOpen, onAccept, onDismiss }: {
   );
 }
 
-function Ask({ data, tz, onOpen, say, onChanged }: { data: Data; tz: string; onOpen: (id: string) => void; say: (s: string) => void; onChanged: () => void }) {
+function Ask({ data, tz, onOpen, say }: { data: Data; tz: string; onOpen: (id: string) => void; say: (s: string) => void }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<{ answer: string; task_ids: string[] } | null>(null);
-  const [wa, setWa] = useState({ phone_number_id: "", access_token: "" });
   const byId = new Map(data.tasks.map((t) => [t.id, t]));
-  const conn = (p: string) => data.connections.filter((c) => c.provider === p);
 
   async function ask(e: React.FormEvent) {
     e.preventDefault();
@@ -384,11 +427,7 @@ function Ask({ data, tz, onOpen, say, onChanged }: { data: Data; tz: string; onO
     try { setAnswer(await call("/api/ask", { question: q })); } catch (err) { say((err as Error).message); }
     setBusy(false);
   }
-  async function connectWa(e: React.FormEvent) {
-    e.preventDefault();
-    try { await call("/api/whatsapp/connect", wa); setWa({ phone_number_id: "", access_token: "" }); say("WhatsApp connected"); onChanged(); }
-    catch (err) { say((err as Error).message); }
-  }
+
 
   return (
     <>
@@ -409,33 +448,6 @@ function Ask({ data, tz, onOpen, say, onChanged }: { data: Data; tz: string; onO
         </div>
       )}
 
-      <div className="section-head"><h2>Connections</h2></div>
-      <div className="answer" style={{ gap: 0 }}>
-        <div className="conn">
-          <div><strong>Gmail and Calendar</strong><div className="status-off">{conn("google").map((c) => c.account_ref).join(", ") || "Not connected"}</div></div>
-          {conn("google").length ? <span className="status-ok">Connected</span> : <a className="btn" href="/api/auth/google/start">Connect</a>}
-        </div>
-        <div className="conn">
-          <div><strong>Slack</strong><div className="status-off">{conn("slack").map((c) => c.team_name ?? c.account_ref).join(", ") || "Not connected"}</div></div>
-          {conn("slack").length ? <span className="status-ok">Connected</span> : <a className="btn" href="/api/auth/slack/start">Connect</a>}
-        </div>
-        <div className="conn" style={{ flexDirection: "column", alignItems: "stretch" }}>
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <div><strong>WhatsApp Business</strong><div className="status-off">{conn("whatsapp").length ? `Number ID ${conn("whatsapp")[0].account_ref}` : "Not connected"}</div></div>
-            {conn("whatsapp").length > 0 && <span className="status-ok">Connected</span>}
-          </div>
-          {conn("whatsapp").length === 0 && (
-            <form onSubmit={connectWa} className="grid2" style={{ marginTop: 10 }}>
-              <label className="field">Phone number ID<input className="input" inputMode="numeric" value={wa.phone_number_id} onChange={(e) => setWa({ ...wa, phone_number_id: e.target.value.trim() })} /></label>
-              <label className="field">Permanent access token<input className="input" type="password" autoComplete="off" value={wa.access_token} onChange={(e) => setWa({ ...wa, access_token: e.target.value.trim() })} /></label>
-              <div style={{ gridColumn: "1 / -1" }}><button className="btn primary">Connect WhatsApp</button></div>
-            </form>
-          )}
-        </div>
-      </div>
-      <form action="/api/auth/logout" method="post" style={{ marginTop: 20 }}>
-        <button className="btn ghosty" type="submit">Sign out</button>
-      </form>
     </>
   );
 }

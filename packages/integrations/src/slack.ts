@@ -6,7 +6,11 @@ import { safeEqual } from "./crypto.js";
 export const SLACK_BOT_SCOPES = [
   "app_mentions:read", "channels:history", "groups:history", "im:history", "im:write", "chat:write", "users:read", "users:read.email",
 ];
-export const SLACK_USER_SCOPES = ["channels:history", "groups:history", "im:history", "mpim:history", "chat:write"];
+// User scopes: read only what this person can already see, and reply as them.
+export const SLACK_USER_SCOPES = [
+  "channels:history", "groups:history", "im:history", "mpim:history",
+  "channels:read", "groups:read", "im:read", "mpim:read", "chat:write",
+];
 
 export interface SlackCredentials {
   bot_token: string;
@@ -115,3 +119,43 @@ export async function slackUserName(token: string, user: string): Promise<string
     return null;
   }
 }
+
+/** Where a Slack message is, for showing it: "#marketing", "DM", "Group DM". */
+export interface SlackPlace { kind: "channel" | "dm" | "group_dm"; name: string | null; members: string[] }
+
+const placeCache = new Map<string, { at: number; place: SlackPlace | null }>();
+
+/**
+ * The conversation as this person sees it, through their own token. Null when
+ * they cannot see it or are not in it, which is how privacy is kept: one
+ * person's messages never reach another person's list.
+ */
+export async function slackPlaceFor(userToken: string, userId: string, channel: string): Promise<SlackPlace | null> {
+  const key = `${userId}:${channel}`;
+  const hit = placeCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.place;
+  let place: SlackPlace | null = null;
+  try {
+    const info = await slackApi<{ channel: { name?: string; is_im?: boolean; is_mpim?: boolean } }>(userToken, "conversations.info", { channel });
+    const members = (await slackApi<{ members: string[] }>(userToken, "conversations.members", { channel, limit: "1000" })).members;
+    if (members.includes(userId)) {
+      const c = info.channel;
+      place = { kind: c.is_im ? "dm" : c.is_mpim ? "group_dm" : "channel", name: c.is_im || c.is_mpim ? null : (c.name ?? null), members };
+    }
+  } catch {
+    place = null; // channel_not_found, not_in_channel, missing_scope: not theirs
+  }
+  placeCache.set(key, { at: Date.now(), place });
+  return place;
+}
+
+/** Is this message for this person? DMs and group DMs they are in; channel messages that mention them, or where they hand work to someone. */
+export function slackRelevant(e: SlackMessageEvent, userId: string, place: SlackPlace | null): boolean {
+  if (!place) return false;
+  if (place.kind !== "channel") return true;
+  const text = e.text ?? "";
+  if (text.includes(`<@${userId}>`)) return true;
+  return e.user === userId && /<@U[A-Z0-9]+>/.test(text);
+}
+
+export const slackAccountRef = (teamId: string, userId: string) => `${teamId}:${userId}`;

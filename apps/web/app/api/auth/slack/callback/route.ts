@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { withWorkspace } from "@ftm/db";
-import { exchangeSlackCode, saveConnection, verify } from "@ftm/integrations";
+import { exchangeSlackCode, saveConnection, slackAccountRef, verify } from "@ftm/integrations";
 import { STATE_COOKIE, getSession } from "../../../../../lib/session";
 
 export async function GET(req: NextRequest) {
@@ -12,7 +12,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(`${base}/?error=slack`);
   }
   const { teamId, teamName, credentials } = await exchangeSlackCode(code);
-  await saveConnection(session.workspaceId, "slack", teamId, credentials, { team_name: teamName });
+  if (!credentials.user_token) return NextResponse.redirect(`${base}/?error=slack_user`);
+  // One connection per person: their own Slack account in this team.
+  await saveConnection(session.workspaceId, "slack", slackAccountRef(teamId, credentials.authed_user_id), credentials,
+    { team_name: teamName, team_id: teamId }, teamId);
   // Link the installer's Slack account to their own person record.
   await withWorkspace(session.workspaceId, (db) =>
     db.query(`UPDATE people SET slack_user_id = $1 WHERE is_me`, [credentials.authed_user_id]),

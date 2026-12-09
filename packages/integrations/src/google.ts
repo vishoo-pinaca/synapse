@@ -19,19 +19,24 @@ export interface GoogleCredentials {
 
 const redirectUri = () => `${required("PUBLIC_URL")}/api/auth/google/callback`;
 
-export function googleAuthUrl(state: string): string {
+/** Signing in asks only who you are. Gmail and Calendar are asked for separately, only if you connect them. */
+export const SIGNIN_SCOPES = ["openid", "email", "profile"];
+
+export function googleAuthUrl(state: string, mode: "signin" | "connect" = "connect", loginHint?: string): string {
   const q = new URLSearchParams({
     client_id: required("GOOGLE_CLIENT_ID"),
     redirect_uri: redirectUri(),
     response_type: "code",
-    scope: GOOGLE_SCOPES.join(" "),
-    access_type: "offline",
-    prompt: "consent", // always return a refresh token
-    include_granted_scopes: "true",
+    scope: (mode === "signin" ? SIGNIN_SCOPES : GOOGLE_SCOPES).join(" "),
+    access_type: mode === "signin" ? "online" : "offline",
+    prompt: mode === "signin" ? "select_account" : "consent", // consent: always return a refresh token
     state,
+    ...(loginHint ? { login_hint: loginHint } : {}),
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
 }
+
+export const hasGmail = (scope: string | undefined) => (scope ?? "").includes("gmail.readonly");
 
 interface TokenResponse {
   access_token: string;
@@ -42,7 +47,7 @@ interface TokenResponse {
 }
 
 async function tokenRequest(body: Record<string, string>): Promise<TokenResponse> {
-  const res = await fetch("https://oauth2.googleapis.com/token", {
+  const res = await fetch(process.env.GOOGLE_TOKEN_URL ?? "https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -57,12 +62,13 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenResponse
 
 export async function exchangeGoogleCode(code: string) {
   const tokens = await tokenRequest({ code, grant_type: "authorization_code", redirect_uri: redirectUri() });
-  if (!tokens.refresh_token) throw new Error("Google returned no refresh token");
+
   const info = await googleGet<{ sub: string; email: string; name?: string; hd?: string }>(
     tokens.access_token,
     "https://openidconnect.googleapis.com/v1/userinfo",
   );
-  return { info, credentials: { refresh_token: tokens.refresh_token, scope: tokens.scope } satisfies GoogleCredentials };
+  const credentials: GoogleCredentials | null = tokens.refresh_token ? { refresh_token: tokens.refresh_token, scope: tokens.scope } : null;
+  return { info, credentials };
 }
 
 // Access tokens live about an hour; cache per refresh token in memory.
@@ -92,7 +98,8 @@ export async function googleGet<T>(accessToken: string, url: string): Promise<T>
 // Gmail
 // ---------------------------------------------------------------------------
 
-const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
+// Overridable only so tests can point at a local stand-in.
+export const gmailBase = () => process.env.GMAIL_API_URL ?? "https://gmail.googleapis.com/gmail/v1/users/me";
 
 export interface GmailMessage {
   id: string;
@@ -105,10 +112,69 @@ export interface GmailMessage {
   permalink: string;
   messageIdHeader: string | null;
   references: string | null;
+  /** Raw address headers, kept for reply-all. */
+  toHeader: string | null;
+  ccHeader: string | null;
+  replyToHeader: string | null;
+  fromHeader: string | null;
+}
+
+export interface Address { name: string | null; email: string }
+
+/** Splits an address header ("A <a@x>, \"B, Jr\" <b@x>, c@x") into addresses. */
+export function parseAddressList(header: string | null | undefined): Address[] {
+  if (!header) return [];
+  const out: Address[] = [];
+  let cur = "", quoted = false, angle = false;
+  const push = () => {
+    const part = cur.trim();
+    cur = "";
+    if (!part) return;
+    const m = part.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+    const email = (m ? m[2] : part).trim().toLowerCase();
+    if (/^[^\s@]+@[^\s@]+$/.test(email)) out.push({ name: m ? m[1].trim() || null : null, email });
+  };
+  for (const ch of header) {
+    if (ch === '"') quoted = !quoted;
+    else if (ch === "<" && !quoted) angle = true;
+    else if (ch === ">" && !quoted) angle = false;
+    if (ch === "," && !quoted && !angle) push();
+    else cur += ch;
+  }
+  push();
+  return out;
+}
+
+export function formatAddress(a: Address): string {
+  if (!a.name) return a.email;
+  const name = a.name.replace(/["\r\n]/g, "");
+  const shown = /^[\x20-\x7e]*$/.test(name) ? `"${name}"` : `=?UTF-8?B?${Buffer.from(name).toString("base64")}?=`;
+  return `${shown} <${a.email}>`;
+}
+
+/**
+ * Reply-all recipients, as Gmail does it: To is whoever wrote (or their
+ * Reply-To); Cc is everyone else on the original To and Cc; never yourself,
+ * never anyone twice.
+ */
+export function replyAllRecipients(
+  meta: { from?: string | null; reply_to?: string | null; to_list?: string | null; cc_list?: string | null },
+  myAddresses: string[],
+): { to: Address[]; cc: Address[] } {
+  const mine = new Set(myAddresses.map((a) => a.toLowerCase()));
+  const seen = new Set<string>();
+  const take = (list: Address[]) => list.filter((a) => !mine.has(a.email) && !seen.has(a.email) && (seen.add(a.email), true));
+  const from = parseAddressList(meta.from);
+  const replyTo = parseAddressList(meta.reply_to);
+  const fromIsMe = from.some((a) => mine.has(a.email));
+  // If I wrote the last message, reply to the same people I wrote to.
+  const to = take(fromIsMe ? parseAddressList(meta.to_list) : replyTo.length ? replyTo : from);
+  const cc = take([...(fromIsMe ? [] : parseAddressList(meta.to_list)), ...parseAddressList(meta.cc_list)]);
+  return { to, cc };
 }
 
 export async function gmailCurrentHistoryId(token: string): Promise<string> {
-  return (await googleGet<{ historyId: string }>(token, `${GMAIL}/profile`)).historyId;
+  return (await googleGet<{ historyId: string }>(token, `${gmailBase()}/profile`)).historyId;
 }
 
 /** Ids of inbox messages added since `historyId`, and the new history id to store. */
@@ -123,7 +189,7 @@ export async function gmailNewMessageIds(token: string, historyId: string): Prom
       history?: { messagesAdded?: { message: { id: string; labelIds?: string[] } }[] }[];
       historyId: string;
       nextPageToken?: string;
-    }>(token, `${GMAIL}/history?${q}`);
+    }>(token, `${gmailBase()}/history?${q}`);
     for (const h of page.history ?? []) for (const m of h.messagesAdded ?? []) ids.add(m.message.id);
     latest = page.historyId;
     pageToken = page.nextPageToken;
@@ -134,7 +200,7 @@ export async function gmailNewMessageIds(token: string, historyId: string): Prom
 /** Recent inbox message ids, used once on first connect. */
 export async function gmailRecentIds(token: string, query = "in:inbox newer_than:1d", max = 50): Promise<string[]> {
   const q = new URLSearchParams({ q: query, maxResults: String(max) });
-  const res = await googleGet<{ messages?: { id: string }[] }>(token, `${GMAIL}/messages?${q}`);
+  const res = await googleGet<{ messages?: { id: string }[] }>(token, `${gmailBase()}/messages?${q}`);
   return (res.messages ?? []).map((m) => m.id);
 }
 
@@ -148,7 +214,7 @@ interface GmailPart {
 export async function gmailGetMessage(token: string, id: string): Promise<GmailMessage> {
   const m = await googleGet<{ id: string; threadId: string; internalDate: string; payload: GmailPart }>(
     token,
-    `${GMAIL}/messages/${id}?format=full`,
+    `${gmailBase()}/messages/${id}?format=full`,
   );
   const header = (n: string) => m.payload.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? null;
   const fromRaw = header("from");
@@ -162,6 +228,10 @@ export async function gmailGetMessage(token: string, id: string): Promise<GmailM
     body: extractText(m.payload),
     receivedAt: new Date(Number(m.internalDate)),
     permalink: `https://mail.google.com/mail/u/0/#all/${m.threadId}`,
+    toHeader: header("to"),
+    ccHeader: header("cc"),
+    replyToHeader: header("reply-to"),
+    fromHeader: fromRaw,
     messageIdHeader: header("message-id"),
     references: header("references"),
   };

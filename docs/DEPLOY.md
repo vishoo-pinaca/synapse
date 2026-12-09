@@ -56,7 +56,7 @@ Check it: `curl https://tasks.pinaca.org/api/health` should print `{"ok":true}`.
 ## 6. Connect your accounts
 
 1. Open https://tasks.pinaca.org and **Sign in with Google** as ujjawal.jain@pinaca.org. Approve the Gmail, Calendar and Sheets access.
-2. Click **Connect Slack** and approve. Then in Slack, invite the app to any channels it should watch: `/invite @Task Manager`.
+2. Click **Connect Slack** and approve. Then in Slack, invite the app to any channels it should watch: `/invite @Synapse`.
 3. On api.slack.com/apps → your app → **Event Subscriptions**, click **Retry** next to the request URL so Slack verifies it.
 
 New email and Slack messages are checked within 2 minutes and show up on the page as tasks.

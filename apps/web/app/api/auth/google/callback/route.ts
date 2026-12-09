@@ -1,18 +1,29 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { pool, withUser, withWorkspace } from "@ftm/db";
-import { exchangeGoogleCode, saveConnection, verify } from "@ftm/integrations";
-import { STATE_COOKIE, sessionCookie } from "../../../../../lib/session";
+import { exchangeGoogleCode, hasGmail, saveConnection, verify } from "@ftm/integrations";
+import { STATE_COOKIE, getSession, sessionCookie } from "../../../../../lib/session";
 
 export async function GET(req: NextRequest) {
   const base = process.env.PUBLIC_URL!;
   const code = req.nextUrl.searchParams.get("code");
-  const state = verify<{ nonce: string }>(req.cookies.get(STATE_COOKIE)?.value);
+  const state = verify<{ nonce: string; mode?: "signin" | "connect" }>(req.cookies.get(STATE_COOKIE)?.value);
   if (!code || !state || state.nonce !== req.nextUrl.searchParams.get("state")) {
     return NextResponse.redirect(`${base}/?error=signin`);
   }
 
   const { info, credentials } = await exchangeGoogleCode(code);
   const email = info.email.toLowerCase();
+
+  if (state.mode === "connect") {
+    // Connecting Gmail and Calendar to the space of whoever is signed in.
+    const session = await getSession();
+    if (!session) return NextResponse.redirect(`${base}/?error=signin`);
+    if (!credentials || !hasGmail(credentials.scope)) return NextResponse.redirect(`${base}/?error=gmail_scope`);
+    await saveConnection(session.workspaceId, "google", email, credentials);
+    const res = NextResponse.redirect(`${base}/?connected=google`);
+    res.cookies.delete(STATE_COOKIE);
+    return res;
+  }
 
   // Find or create the user.
   const { rows } = await pool().query(
@@ -28,7 +39,8 @@ export async function GET(req: NextRequest) {
     (await db.query(`SELECT workspace_id FROM memberships WHERE user_id = $1 ORDER BY role = 'owner' DESC LIMIT 1`, [userId])).rows[0]?.workspace_id,
   );
   if (!workspaceId) {
-    workspaceId = (await pool().query(`INSERT INTO workspaces (name) VALUES ($1) RETURNING id`, [info.hd ?? email])).rows[0].id as string;
+    // Everyone gets their own private space; nobody else is a member of it.
+    workspaceId = (await pool().query(`INSERT INTO workspaces (name) VALUES ($1) RETURNING id`, [info.name ?? email])).rows[0].id as string;
     await withWorkspace(workspaceId, async (db) => {
       await db.query(`INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`, [workspaceId, userId]);
       await db.query(
@@ -37,8 +49,6 @@ export async function GET(req: NextRequest) {
       );
     });
   }
-
-  await saveConnection(workspaceId, "google", email, credentials);
 
   const res = NextResponse.redirect(`${base}/`);
   res.cookies.set(sessionCookie({ userId, workspaceId }));

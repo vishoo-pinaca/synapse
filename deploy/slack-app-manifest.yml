@@ -2,12 +2,12 @@
 # Bot scopes let the app post alerts and read channels it is added to.
 # User scopes let it read the founder's own DMs and group DMs, and reply as the founder (with their consent at install).
 display_information:
-  name: Task Manager
+  name: Synapse
   description: Pulls tasks out of Slack into your master task list
   background_color: "#2f4fd8"
 features:
   bot_user:
-    display_name: Task Manager
+    display_name: Synapse
     always_online: true
 oauth_config:
   redirect_urls:
@@ -27,6 +27,10 @@ oauth_config:
       - groups:history
       - im:history
       - mpim:history
+      - channels:read
+      - groups:read
+      - im:read
+      - mpim:read
       - chat:write
 settings:
   event_subscriptions:

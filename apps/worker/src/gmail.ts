@@ -1,7 +1,7 @@
 import { withWorkspace } from "@ftm/db";
 import {
   allRoutes, getConnection, GoogleApiError, googleAccessToken, gmailCurrentHistoryId, gmailGetMessage,
-  gmailNewMessageIds, gmailRecentIds, inboundQueue, insertRawMessage, updateConnectionConfig, type GoogleCredentials,
+  gmailNewMessageIds, hasGmail, gmailRecentIds, inboundQueue, insertRawMessage, updateConnectionConfig, type GoogleCredentials,
 } from "@ftm/integrations";
 
 /** Polls every connected Gmail inbox for new messages and queues them for the pipeline. */
@@ -17,7 +17,7 @@ export async function pollAllGmail(): Promise<void> {
 
 async function pollGmail(workspaceId: string, account: string): Promise<void> {
   const conn = await withWorkspace(workspaceId, (db) => getConnection<GoogleCredentials>(db, "google", account));
-  if (!conn) return;
+  if (!conn || !hasGmail(conn.credentials.scope)) return;
   const token = await googleAccessToken(conn.credentials);
 
   let ids: string[];
@@ -59,7 +59,10 @@ async function pollGmail(workspaceId: string, account: string): Promise<void> {
         body: msg.body || "(no text)",
         permalink: msg.permalink,
         receivedAt: msg.receivedAt,
-        replyMeta: { account, thread_id: msg.threadId, message_id: msg.messageIdHeader, references: msg.references, to: msg.from, subject: msg.subject },
+        replyMeta: {
+          account, thread_id: msg.threadId, message_id: msg.messageIdHeader, references: msg.references, subject: msg.subject,
+          from: msg.fromHeader, reply_to: msg.replyToHeader, to_list: msg.toHeader, cc_list: msg.ccHeader,
+        },
       }),
     );
     if (rawId) await inboundQueue().add("gmail", { workspaceId, rawMessageId: rawId }, { jobId: rawId });

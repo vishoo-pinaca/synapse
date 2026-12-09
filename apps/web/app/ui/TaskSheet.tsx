@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
-import { fromLocalInput, SOURCE_LABEL, toLocalInput, type Person, type Task } from "./model";
+import { fromLocalInput, originLabel, SOURCE_LABEL, toLocalInput, type Person, type Task } from "./model";
 
 const STATUS_LABEL: Record<string, string> = { suggested: "Suggested", todo: "To do", in_progress: "In progress", waiting: "Waiting", done: "Done", dismissed: "Dismissed" };
 
@@ -14,7 +14,13 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
   const [instruction, setInstruction] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [sending, setSending] = useState(false);
+  const [target, setTarget] = useState<{ where?: string; to?: string[]; cc?: string[] } | null>(null);
   useEffect(() => { setTitle(t.title); setReply(""); setInstruction(""); }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setTarget(null);
+    if (!t.can_reply) return;
+    fetch(`/api/tasks/${t.id}/reply`).then((r) => r.json()).then(setTarget).catch(() => {});
+  }, [t.id, t.can_reply]);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
 
   const channel = SOURCE_LABEL[t.source] ?? t.source;
@@ -48,7 +54,7 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
       <aside className="sheet" role="dialog" aria-label="Task details">
         <div className="sheet-head">
           <div className="row" style={{ gap: 6 }}>
-            <span className="pill src">{channel}</span>
+            <span className="pill src">{originLabel(t)}</span>
             {t.area === "personal" && <span className="pill personal">Personal</span>}
             {t.from_name && <span style={{ fontSize: 13, color: "#5B606B" }}>from {t.from_name}</span>}
           </div>
@@ -99,12 +105,37 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
 
           {t.details && <div style={{ fontSize: 14, color: "#3D414A", whiteSpace: "pre-wrap" }}>{t.details}</div>}
           {t.quote && (
-            <div className="field">Original message<div className="quote" style={{ maxHeight: 200, overflow: "auto" }}>{t.quote}</div></div>
+            <div className="field">Original message{t.source === "gmail" && t.origin?.subject ? ` · ${t.origin.subject}` : ""}<div className="quote" style={{ maxHeight: 200, overflow: "auto" }}>{t.quote}</div></div>
+          )}
+
+          {t.manual_reply && (
+            <section className="field" style={{ gap: 8 }}>
+              <span>Reply yourself in WhatsApp{t.manual_reply.group ? ` (group: ${t.manual_reply.group})` : ""}</span>
+              <div className="row">
+                <input className="input" style={{ flex: 1, minWidth: 0 }} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional: what to say" />
+                <button className="btn" onClick={draft} disabled={drafting}><Icon name="sparkle" />{drafting ? "Drafting…" : "Draft"}</button>
+              </div>
+              <textarea className="textarea" value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Draft a reply here, then copy it into WhatsApp" />
+              <div className="row" style={{ justifyContent: "flex-end" }}>
+                <button className="btn" disabled={!reply.trim()} onClick={async () => { await navigator.clipboard.writeText(reply); say("Copied. Paste it in WhatsApp."); }}>Copy</button>
+                {t.manual_reply.phone && (
+                  <a className="btn primary" href={`https://wa.me/${t.manual_reply.phone}${reply.trim() ? `?text=${encodeURIComponent(reply)}` : ""}`} target="_blank" rel="noreferrer"><Icon name="send" />Open in WhatsApp</a>
+                )}
+              </div>
+              <span style={{ fontWeight: 400 }}>This app never sends on your personal WhatsApp. You check and press send there yourself.</span>
+            </section>
           )}
 
           {t.can_reply && (
             <section className="field" style={{ gap: 8 }}>
               <span>Reply on {channel}{t.from_name ? ` to ${t.from_name}` : ""}</span>
+              {target?.where && (
+                <div style={{ fontWeight: 400, color: "#3D414A", fontSize: 13, lineHeight: 1.5 }} data-testid="reply-target">
+                  Goes to: {target.where}
+                  {target.to?.length ? <div>To: {target.to.join(", ")}</div> : null}
+                  {target.cc?.length ? <div>Cc: {target.cc.join(", ")}</div> : null}
+                </div>
+              )}
               <div className="row">
                 <input className="input" style={{ flex: 1, minWidth: 0 }} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional: what to say, e.g. yes, Thursday works" />
                 <button className="btn" onClick={draft} disabled={drafting}><Icon name="sparkle" />{drafting ? "Drafting…" : "Draft"}</button>
@@ -113,7 +144,7 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
               <div className="row" style={{ justifyContent: "flex-end" }}>
                 <button className="btn primary" disabled={sending || !reply.trim()} onClick={send}><Icon name="send" />{sending ? "Sending…" : `Send on ${channel}`}</button>
               </div>
-              <span style={{ fontWeight: 400 }}>Goes out in the same thread, as you. Nothing is sent until you press Send.</span>
+              <span style={{ fontWeight: 400 }}>Nothing is sent until you press Send.</span>
             </section>
           )}
         </div>

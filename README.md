@@ -1,4 +1,4 @@
-# Founder Task Manager
+# Synapse
 
 Pulls tasks out of Gmail, Slack and WhatsApp with Claude, keeps one master list (mirrored to Google Sheets), and keeps the founder and their team on top of it. Built multi-tenant from day one so it can be offered to other founders.
 

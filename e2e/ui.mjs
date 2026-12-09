@@ -125,13 +125,15 @@ await page.locator("[data-dnd-id]", { hasText: "Send investor deck" }).click();
 await page.waitForSelector("role=dialog[name='Task details']");
 await page.click("role=button[name=/^Draft/]");
 await page.waitForFunction(() => document.querySelector("dialog, .sheet textarea")?.value?.includes("Thursday"));
+await page.waitForSelector("[data-testid=reply-target]");
+assert.match(await page.textContent("[data-testid=reply-target]"), /Slack DM with .*, as you/, "shows where the reply will go");
 await page.screenshot({ path: `${SHOTS}/4-reply.png` });
 const sent0 = (await (await fetch(`${FAKE}/_sent`)).json()).length;
 await page.click("text=Send on Slack");
 await page.waitForSelector("text=Sent on Slack");
 const sent = await (await fetch(`${FAKE}/_sent`)).json();
 assert.equal(sent.length, sent0 + 1);
-assert.equal(sent.at(-1).thread_ts, "1765200000.000100");
+assert.deepEqual([sent.at(-1).to, sent.at(-1).thread_ts, sent.at(-1).auth], ["D1", null, "Bearer xoxp-fake-me"], "same DM, as me");
 await page.keyboard.press("Escape");
 console.log("ok: draft and send reply from the app");
 

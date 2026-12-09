@@ -1,4 +1,4 @@
-import { saveConnection } from "@ftm/integrations";
+import { ConnectionTakenError, saveConnection } from "@ftm/integrations";
 import { getSession } from "../../../../lib/session";
 import { bad } from "../../../../lib/api";
 
@@ -10,6 +10,11 @@ export async function POST(req: Request) {
   if (!/^\d{6,}$/.test(String(phone_number_id ?? "")) || typeof access_token !== "string" || access_token.length < 20) {
     return bad("Enter the Phone number ID (digits) and the access token");
   }
-  await saveConnection(s.workspaceId, "whatsapp", String(phone_number_id), { access_token, phone_number_id: String(phone_number_id) });
+  try {
+    await saveConnection(s.workspaceId, "whatsapp", String(phone_number_id), { access_token, phone_number_id: String(phone_number_id) });
+  } catch (err) {
+    if (err instanceof ConnectionTakenError) return Response.json({ error: err.message }, { status: 409 });
+    throw err;
+  }
   return Response.json({ ok: true });
 }

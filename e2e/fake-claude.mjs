@@ -6,6 +6,16 @@
 import http from "node:http";
 let calls = 0;
 const sent = [];
+const prompts = []; // every prompt sent to "Claude", to prove what it was (not) shown
+
+// A small Slack team: who is in which conversation. Tokens map to people.
+const SLACK_TOKENS = { "xoxp-fake-me": "UME", "xoxp-fake-b": "UB" };
+const SLACK_CONVOS = {
+  D1: { is_im: true, members: ["UME", "U9"] },
+  D2: { is_im: true, members: ["UB", "U9"] },
+  C1: { name: "marketing", members: ["UME", "UB", "U9"] },
+  G1: { name: "founders-private", members: ["UME", "U9"] },
+};
 
 function claude(r) {
   const sys = typeof r.system === "string" ? r.system : JSON.stringify(r.system);
@@ -16,6 +26,12 @@ function claude(r) {
       { title: "Call Mom", details: null, owner: "me", waiting_on: null, due: null, priority: "high", area: "personal", tags: ["family"], confidence: 0.95 } ] };
     if (user.includes("dinner")) return { tasks: [
       { title: "Book dinner with wife", details: null, owner: "me", waiting_on: null, due: null, priority: "medium", area: "personal", tags: ["family"], confidence: 0.95 } ] };
+    if (user.includes("GST")) return { tasks: [
+      { title: "File GST return", details: null, owner: "me", waiting_on: null, due: null, priority: "high", area: "work", tags: ["finance"], confidence: 0.9 } ] };
+    if (user.includes("invoice")) return { tasks: [
+      { title: "Pay vendor invoice", details: null, owner: "me", waiting_on: null, due: null, priority: "high", area: "work", tags: ["finance"], confidence: 0.9 } ] };
+    if (user.includes("board meeting")) return { tasks: [
+      { title: "Prepare board meeting notes", details: null, owner: "me", waiting_on: null, due: null, priority: "high", area: "work", tags: [], confidence: 0.9 } ] };
     if (user.includes("contract")) return { tasks: [
       { title: "Review vendor contract", details: null, owner: "me", waiting_on: null, due: null, priority: "medium", area: "work", tags: ["legal"], confidence: 0.9 } ] };
     return { tasks: [
@@ -37,6 +53,20 @@ http.createServer((req, res) => {
     res.setHeader("content-type", "application/json");
     const url = new URL(req.url, "http://x");
     if (req.method === "GET" && url.pathname === "/_sent") return res.end(JSON.stringify(sent));
+    if (req.method === "GET" && url.pathname === "/_prompts") return res.end(JSON.stringify(prompts));
+    if (url.pathname === "/google/token") {
+      const p = Object.fromEntries(new URLSearchParams(body));
+      return res.end(JSON.stringify({ access_token: "ya29.fake-for-" + p.refresh_token, expires_in: 3600, scope: "gmail.readonly gmail.send" }));
+    }
+    if (url.pathname === "/gmail/messages/send") {
+      const m = JSON.parse(body);
+      const raw = Buffer.from(m.raw, "base64url").toString();
+      const [head, b64] = raw.split("\r\n\r\n");
+      const headers = Object.fromEntries(head.split("\r\n").map((l) => [l.slice(0, l.indexOf(":")).toLowerCase(), l.slice(l.indexOf(":") + 1).trim()]));
+      sent.push({ channel: "gmail", to: headers.to, cc: headers.cc ?? null, from: headers.from, subject: headers.subject, in_reply_to: headers["in-reply-to"] ?? null,
+        references: headers.references ?? null, thread_id: m.threadId, text: Buffer.from(b64.replace(/\r\n/g, ""), "base64").toString(), auth: req.headers.authorization });
+      return res.end(JSON.stringify({ id: "sent1", threadId: m.threadId }));
+    }
     if (/^\/v\d+\.\d+\/\d+\/messages$/.test(url.pathname)) {
       const m = JSON.parse(body);
       sent.push({ channel: "whatsapp", to: m.to, text: m.text?.body, reply_to: m.context?.message_id ?? null, auth: req.headers.authorization });
@@ -45,13 +75,22 @@ http.createServer((req, res) => {
     if (url.pathname.startsWith("/slack/")) {
       const method = url.pathname.slice(7);
       const p = Object.fromEntries(new URLSearchParams(body));
+      const who = SLACK_TOKENS[(req.headers.authorization ?? "").replace("Bearer ", "")];
       if (method === "chat.postMessage") sent.push({ channel: "slack", to: p.channel, text: p.text, thread_ts: p.thread_ts ?? null, auth: req.headers.authorization });
+      if (method === "conversations.info" || method === "conversations.members") {
+        const c = SLACK_CONVOS[p.channel];
+        // Like Slack: a private conversation you are not in does not exist for you.
+        if (!c || !who || (!c.members.includes(who) && (c.is_im || p.channel.startsWith("G")))) return res.end(JSON.stringify({ ok: false, error: "channel_not_found" }));
+        if (method === "conversations.members") return res.end(JSON.stringify({ ok: true, members: c.members }));
+        return res.end(JSON.stringify({ ok: true, channel: { id: p.channel, name: c.name, is_im: !!c.is_im, is_mpim: false } }));
+      }
       if (method === "chat.getPermalink") return res.end(JSON.stringify({ ok: true, permalink: `https://slack.example/${p.channel}/${p.message_ts}` }));
       if (method === "users.info") return res.end(JSON.stringify({ ok: true, user: { real_name: "Priya", profile: { real_name: "Priya" } } }));
       return res.end(JSON.stringify({ ok: true, ts: "1765200001.000200" }));
     }
     calls++;
     const r = JSON.parse(body);
+    prompts.push({ system: typeof r.system === "string" ? r.system : JSON.stringify(r.system), user: JSON.stringify(r.messages) });
     console.error(`call ${calls}: model=${r.model} effort=${r.output_config?.effort} fallbacks=${JSON.stringify(r.fallbacks ?? null)}`);
     res.end(JSON.stringify({ id: "msg_" + calls, type: "message", role: "assistant", model: r.model, stop_reason: "end_turn", stop_details: null,
       content: [{ type: "text", text: JSON.stringify(claude(r)) }], usage: { input_tokens: 10, output_tokens: 10 } }));

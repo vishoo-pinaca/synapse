@@ -10,7 +10,13 @@ export async function saveConnection(
   accountRef: string,
   credentials: unknown,
   config: Record<string, unknown> = {},
+  routeKey: string = accountRef,
 ): Promise<void> {
+  if (provider === "whatsapp") {
+    // A WhatsApp Business number belongs to one private space only.
+    const owner = await workspaceFor("whatsapp", routeKey);
+    if (owner && owner !== workspaceId) throw new ConnectionTakenError("This WhatsApp number is already connected by someone else");
+  }
   await withWorkspace(workspaceId, async (db) => {
     await db.query(
       `INSERT INTO connections (workspace_id, provider, account_ref, credentials_enc, config, status)
@@ -21,10 +27,25 @@ export async function saveConnection(
     );
   });
   await pool().query(
-    `INSERT INTO routes (provider, key, workspace_id) VALUES ($1, $2, $3)
-     ON CONFLICT (provider, key) DO UPDATE SET workspace_id = EXCLUDED.workspace_id`,
-    [provider, accountRef, workspaceId],
+    `INSERT INTO routes (provider, key, workspace_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+    [provider, routeKey, workspaceId],
   );
+}
+
+export class ConnectionTakenError extends Error {}
+
+/** Removes a connection and its webhook route. Stored messages and tasks stay. */
+export async function removeConnection(workspaceId: string, provider: Provider, accountRef: string): Promise<boolean> {
+  const conn = await withWorkspace(workspaceId, async (db) =>
+    (await db.query(`DELETE FROM connections WHERE provider = $1 AND account_ref = $2 RETURNING config`, [provider, accountRef])).rows[0],
+  );
+  if (!conn) return false;
+  const routeKey = provider === "slack" ? (conn.config?.team_id ?? accountRef) : accountRef;
+  const others = await withWorkspace(workspaceId, async (db) =>
+    (await db.query(`SELECT 1 FROM connections WHERE provider = $1 AND (account_ref = $2 OR config->>'team_id' = $2)`, [provider, routeKey])).rowCount,
+  );
+  if (!others) await pool().query(`DELETE FROM routes WHERE provider = $1 AND key = $2 AND workspace_id = $3`, [provider, routeKey, workspaceId]);
+  return true;
 }
 
 export interface Connection<C> {
@@ -45,6 +66,12 @@ export async function getConnection<C>(db: Db, provider: Provider, accountRef: s
   return r
     ? { id: r.id, workspaceId: r.workspace_id, accountRef: r.account_ref, credentials: decryptJson<C>(r.credentials_enc), config: r.config }
     : null;
+}
+
+/** Every private space that connected this outside account (e.g. all users of one Slack team). */
+export async function workspacesFor(provider: Provider, key: string): Promise<string[]> {
+  const { rows } = await pool().query(`SELECT workspace_id FROM routes WHERE provider = $1 AND key = $2`, [provider, key]);
+  return rows.map((r) => r.workspace_id);
 }
 
 export async function workspaceFor(provider: Provider, key: string): Promise<string | null> {

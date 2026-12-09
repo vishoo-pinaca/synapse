@@ -58,3 +58,25 @@ export async function withUser<T>(userId: string, fn: (db: Db) => Promise<T>): P
     client.release();
   }
 }
+
+/**
+ * Run `fn` as a person who was assigned work, across every space that assigned
+ * them something. Row-level security then shows only work tasks whose owner
+ * has this email, and nothing else (no messages, people or personal tasks).
+ * `email` must come from a verified sign-in.
+ */
+export async function withAssignee<T>(email: string, fn: (db: Db) => Promise<T>): Promise<T> {
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.user_email', $1, true)", [email.trim().toLowerCase()]);
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}

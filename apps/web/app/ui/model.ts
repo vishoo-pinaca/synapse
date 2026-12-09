@@ -21,11 +21,13 @@ export interface Task {
   created_at: string;
   completed_at?: string | null;
   can_reply: boolean | null;
+  manual_reply: { group: string | null; phone: string | null } | null; // read through the WhatsApp link: you reply yourself
   from_name: string | null;
   quote: string | null;
+  origin: { subject: string | null; channel_name: string | null; place: string | null; group: string | null; cc: string | null; to: string | null } | null;
   duplicates: number;
 }
-export interface Person { id: string; name: string; is_me: boolean; muted: boolean; kind: string }
+export interface Person { id: string; name: string; email: string | null; whatsapp_number: string | null; is_me: boolean; muted: boolean; kind: string }
 export interface Connection { provider: string; account_ref: string; team_name: string | null }
 export interface Data {
   todayIds: string[];
@@ -73,4 +75,17 @@ export function fromLocalInput(v: string, tz: string): string | null {
   const shown = toLocalInput(guess.toISOString(), tz);
   const diff = new Date(`${shown}:00Z`).getTime() - guess.getTime();
   return new Date(guess.getTime() - diff).toISOString();
+}
+
+/** Where a task came from, as people say it: "Slack #marketing", "Slack DM", "WhatsApp: Ops group", "Email". */
+export function originLabel(t: Pick<Task, "source" | "origin" | "manual_reply">): string {
+  const o = t.origin;
+  if (t.source === "slack") {
+    if (o?.place === "dm") return "Slack DM";
+    if (o?.place === "group_dm") return "Slack group DM";
+    return o?.channel_name ? `Slack #${o.channel_name}` : "Slack";
+  }
+  if (t.source === "whatsapp") return o?.group ? `WhatsApp: ${o.group}` : "WhatsApp";
+  if (t.source === "gmail") return "Email";
+  return SOURCE_LABEL[t.source] ?? t.source;
 }

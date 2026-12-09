@@ -44,6 +44,8 @@ jobs:
       # Outside services are faked on port 4011 so nothing real is ever contacted.
       WHATSAPP_GRAPH_URL: http://localhost:4011
       SLACK_API_URL: http://localhost:4011/slack
+      GOOGLE_TOKEN_URL: http://localhost:4011/google/token
+      GMAIL_API_URL: http://localhost:4011/gmail
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

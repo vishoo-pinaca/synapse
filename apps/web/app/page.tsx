@@ -9,6 +9,7 @@ export default async function Home() {
   if (!session) {
     return (
       <main className="main narrow" style={{ paddingTop: "18vh", display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ fontSize: 15, fontWeight: 700, color: "#2F4FD8", letterSpacing: "0.02em" }}>Synapse</div>
         <h1 style={{ fontSize: 32 }}>Every task, one list.</h1>
         <p style={{ margin: 0, color: "#3D414A", fontSize: 16, lineHeight: 1.5 }}>
           Tasks from Gmail, Slack and WhatsApp, plus everything you jot down, work and personal, in the order you want to do them.

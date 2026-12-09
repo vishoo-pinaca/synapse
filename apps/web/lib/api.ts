@@ -19,10 +19,18 @@ export const TASK_COLUMNS = `
   t.id, t.title, t.details, t.status, t.priority, t.area, t.source, t.source_link, t.tags,
   t.due_at, t.owner_id, o.name AS owner_name, COALESCE(o.is_me, false) AS owner_is_me,
   t.waiting_on_id, w.name AS waiting_on_name, t.day_rank, t.board_rank, t.confidence, t.created_at,
-  (SELECT r.source IN ('gmail','slack','whatsapp') FROM task_sources ts JOIN raw_messages r ON r.id = ts.raw_message_id
+  (SELECT r.source IN ('gmail','slack','whatsapp') AND COALESCE(r.reply_meta->>'via', '') <> 'bridge'
+     FROM task_sources ts JOIN raw_messages r ON r.id = ts.raw_message_id
     WHERE ts.task_id = t.id AND NOT ts.is_duplicate LIMIT 1) AS can_reply,
+  (SELECT jsonb_build_object('group', r.reply_meta->>'group', 'phone', r.reply_meta->>'phone')
+     FROM task_sources ts JOIN raw_messages r ON r.id = ts.raw_message_id
+    WHERE ts.task_id = t.id AND NOT ts.is_duplicate AND r.reply_meta->>'via' = 'bridge' LIMIT 1) AS manual_reply,
   (SELECT r.sender_name FROM task_sources ts JOIN raw_messages r ON r.id = ts.raw_message_id
     WHERE ts.task_id = t.id AND NOT ts.is_duplicate LIMIT 1) AS from_name,
+  (SELECT jsonb_build_object('subject', r.subject, 'channel_name', r.reply_meta->>'channel_name', 'place', r.reply_meta->>'place',
+          'group', r.reply_meta->>'group', 'cc', r.reply_meta->>'cc_list', 'to', r.reply_meta->>'to_list')
+     FROM task_sources ts JOIN raw_messages r ON r.id = ts.raw_message_id
+    WHERE ts.task_id = t.id AND NOT ts.is_duplicate LIMIT 1) AS origin,
   (SELECT left(r.body, 400) FROM task_sources ts JOIN raw_messages r ON r.id = ts.raw_message_id
     WHERE ts.task_id = t.id AND NOT ts.is_duplicate LIMIT 1) AS quote,
   (SELECT count(*)::int FROM task_sources ts WHERE ts.task_id = t.id AND ts.is_duplicate) AS duplicates`;
