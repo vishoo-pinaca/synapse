@@ -7,8 +7,8 @@ export async function GET(req: NextRequest) {
   const base = process.env.PUBLIC_URL!;
   const session = await getSession();
   const code = req.nextUrl.searchParams.get("code");
-  const state = verify<{ nonce: string }>(req.cookies.get(STATE_COOKIE)?.value);
-  if (!session || !code || !state || state.nonce !== req.nextUrl.searchParams.get("state")) {
+  const state = verify<{ nonce: string; userId?: string }>(req.cookies.get(STATE_COOKIE)?.value);
+  if (!session || !code || !state || state.nonce !== req.nextUrl.searchParams.get("state") || state.userId !== session.userId) {
     return NextResponse.redirect(`${base}/?error=slack`);
   }
   const { teamId, teamName, credentials } = await exchangeSlackCode(code);

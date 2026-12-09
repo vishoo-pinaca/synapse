@@ -46,6 +46,7 @@ jobs:
       SLACK_API_URL: http://localhost:4011/slack
       GOOGLE_TOKEN_URL: http://localhost:4011/google/token
       GMAIL_API_URL: http://localhost:4011/gmail
+      MAIL_FROM_ACCOUNT: ujjawal.jain@pinaca.org
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -111,11 +112,16 @@ jobs:
           for i in $(seq 1 60); do curl -fsS http://localhost:3000/api/health && exit 0; sleep 2; done
           exit 1
       - name: Sign-in page renders
-        run: curl -fsS http://localhost:3000/ | grep -q "Sign in with Google"
+        run: curl -fsS http://localhost:3000/ | grep -q "Sign in"
       - name: Worker is running
         run: |
           sleep 5
           docker compose -f docker-compose.yml -f docker-compose.local.yml logs worker | grep -q "worker started"
+      - name: WhatsApp bridge is running
+        run: docker compose -f docker-compose.yml -f docker-compose.local.yml logs wa-bridge | grep -q "whatsapp bridge started"
+      - name: Admin command prints an invite link
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.local.yml run --rm migrate node dist/admin.js invite admin@example.com --admin | grep -q "http://localhost:3000/invite#"
       - name: Logs on failure
         if: failure()
         run: docker compose -f docker-compose.yml -f docker-compose.local.yml logs --tail 100

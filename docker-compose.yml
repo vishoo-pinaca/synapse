@@ -51,6 +51,21 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
 
+  # Optional: reads the WhatsApp groups you pick, never sends. Safe to leave running
+  # even if nobody links WhatsApp; it idles until someone does in the Apps screen.
+  wa-bridge:
+    build: { context: ., target: wa-bridge }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://ftm_app:${APP_DB_PASSWORD}@postgres:5432/ftm
+      REDIS_URL: redis://redis:6379
+      WA_BRIDGE_DATA: /data
+    volumes: [wabridge:/data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -66,3 +81,4 @@ volumes:
   pgdata:
   redisdata:
   caddydata:
+  wabridge:

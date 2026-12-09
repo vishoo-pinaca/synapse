@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { WhatsAppLink } from "./WhatsAppLink";
+import { Accounts } from "./Accounts";
 import type { Data, Person } from "./model";
 
 async function send(path: string, method: string, body: unknown) {
@@ -11,7 +12,7 @@ async function send(path: string, method: string, body: unknown) {
 }
 
 /** Pick the tools you use (all optional), and the people you work with. */
-export function Apps({ data, say, onChanged, firstRun }: { data: Data; say: (s: string) => void; onChanged: () => void; firstRun: boolean }) {
+export function Apps({ data, say, onChanged, firstRun, isAdmin }: { data: Data; say: (s: string) => void; onChanged: () => void; firstRun: boolean; isAdmin: boolean }) {
   const conn = (p: string) => data.connections.filter((c) => c.provider === p);
   const [wa, setWa] = useState({ phone_number_id: "", access_token: "" });
   const [showBot, setShowBot] = useState(false);
@@ -67,6 +68,7 @@ export function Apps({ data, say, onChanged, firstRun }: { data: Data; say: (s: 
       </div>
 
       <People people={data.people} say={say} onChanged={onChanged} />
+      {isAdmin && <Accounts say={say} />}
 
       <form action="/api/auth/logout" method="post" style={{ marginTop: 20 }}>
         <button className="btn ghosty" type="submit">Sign out</button>

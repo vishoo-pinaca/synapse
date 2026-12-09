@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { saveConnection, sign } from "@ftm/integrations";
+import { accept, cliInvite, login, PASSWORDS } from "./accounts.mjs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3077";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -15,10 +16,18 @@ const ws = (await owner.query("SELECT id FROM workspaces WHERE name = 'Pinaca'")
 await saveConnection(ws, "slack", "T123:UME", { bot_token: "xoxb-fake", bot_user_id: "UBOT", user_token: "xoxp-fake-me", authed_user_id: "UME" }, { team_name: "Pinaca", team_id: "T123" }, "T123");
 
 // A second founder in the same company and Slack team, with their own private space.
-const userB = (await owner.query(`INSERT INTO users (email, name) VALUES ('cofounder@pinaca.org', 'Co Founder') RETURNING id`)).rows[0].id;
-const wsB = (await owner.query(`INSERT INTO workspaces (name) VALUES ('Co Founder') RETURNING id`)).rows[0].id;
-await owner.query(`INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`, [wsB, userB]);
-await owner.query(`INSERT INTO people (workspace_id, name, email, is_me, preferred_channel) VALUES ($1, 'Co Founder', 'cofounder@pinaca.org', true, 'email')`, [wsB]);
+for (let i = 0; i < 60; i++) { try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch {} await sleep(1000); }
+// The first admin comes from the server's command line; everyone else from an invite in the app.
+const adminAccept = await accept(cliInvite("ujjawal.jain@pinaca.org", true), "Ujjawal Jain", PASSWORDS["ujjawal.jain@pinaca.org"]);
+assert.equal(adminAccept.status, 200, JSON.stringify(adminAccept.data));
+const cookie = adminAccept.cookie;
+const inviteB = await fetch(`${BASE}/api/admin/invite`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ email: "cofounder@pinaca.org", name: "Co Founder" }) }).then((r) => r.json());
+const acceptB = await accept(inviteB.link, "Co Founder", PASSWORDS["cofounder@pinaca.org"]);
+assert.equal(acceptB.status, 200, JSON.stringify(acceptB.data));
+const cookieB = acceptB.cookie;
+const userB = (await owner.query(`SELECT id FROM users WHERE email = 'cofounder@pinaca.org'`)).rows[0].id;
+const wsB = (await owner.query(`SELECT workspace_id FROM memberships WHERE user_id = $1`, [userB])).rows[0].workspace_id;
+assert.notEqual(wsB, ws, "the co-founder got their own private space");
 await saveConnection(wsB, "slack", "T123:UB", { bot_token: "xoxb-fake", bot_user_id: "UBOT", user_token: "xoxp-fake-b", authed_user_id: "UB" }, { team_name: "Pinaca", team_id: "T123" }, "T123");
 
 for (let i = 0; i < 60; i++) { try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch {} await sleep(1000); }
@@ -53,8 +62,6 @@ assert.equal((await owner.query("SELECT count(*)::int AS n FROM raw_messages WHE
 console.log("ok: slack intake, dedupe, never auto-assign, encryption");
 
 // ---- The app's API, signed in as the founder ----
-const me = (await owner.query("SELECT u.id FROM users u WHERE u.email = 'ujjawal.jain@pinaca.org'")).rows[0].id;
-const cookie = `ftm_session=${sign({ userId: me, workspaceId: ws }, 3600)}`;
 const api = async (path, body, method = body ? "POST" : "GET") => {
   const res = await fetch(`${BASE}${path}`, { method, headers: { cookie, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => null);
@@ -169,7 +176,6 @@ assert.equal(ask.answer, "Rohit has one open task.");
 assert.deepEqual(ask.task_ids, [rohitTask.id]);
 
 // ==== Privacy: two founders in the same Slack team ====
-const cookieB = `ftm_session=${sign({ userId: userB, workspaceId: wsB }, 3600)}`;
 const apiAs = async (c, path, body, method = body ? "POST" : "GET") => {
   const res = await fetch(`${BASE}${path}`, { method, headers: { cookie: c, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, data: await res.json().catch(() => null) };
@@ -266,11 +272,9 @@ console.log("ok: gmail reply-all with the right To and Cc, same thread");
 
 // ==== People I assign work to see only that work ====
 await api("/api/people", { id: rohitPerson.id, email: "rohit@pinaca.org" }, "PATCH");
-const rohitUser = (await owner.query(`INSERT INTO users (email, name) VALUES ('rohit@pinaca.org', 'Rohit') RETURNING id`)).rows[0].id;
-const wsR = (await owner.query(`INSERT INTO workspaces (name) VALUES ('Rohit') RETURNING id`)).rows[0].id;
-await owner.query(`INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`, [wsR, rohitUser]);
-await owner.query(`INSERT INTO people (workspace_id, name, email, is_me, preferred_channel) VALUES ($1, 'Rohit', 'rohit@pinaca.org', true, 'email')`, [wsR]);
-const cookieR = `ftm_session=${sign({ userId: rohitUser, workspaceId: wsR }, 3600)}`;
+const inviteR = await api("/api/admin/invite", { email: "rohit@pinaca.org", name: "Rohit" });
+const cookieR = (await accept(inviteR.link, "Rohit", PASSWORDS["rohit@pinaca.org"])).cookie;
+assert.ok(cookieR, "Rohit signed up from his invite");
 const rework = await taskByTitle("Rework onboarding emails");
 await api(`/api/tasks/${rework.id}`, { owner_id: rohitPerson.id, status: "todo" }, "PATCH");
 await api(`/api/tasks/${mom.id}`, { owner_id: rohitPerson.id }, "PATCH"); // a personal task: must stay private
@@ -313,9 +317,97 @@ assert.equal((await sent()).length, nBefore, "nothing sent");
 assert.match((await api(`/api/tasks/${inv.id}/draft`, {})).draft, /./, "a draft to copy is still offered");
 console.log("ok: whatsapp groups link stores only chosen groups and never sends");
 
+// ==== Accounts: passwords, invites, resets, admin, sessions ====
+const P = PASSWORDS;
+const loginRes = await login("ujjawal.jain@pinaca.org", P["ujjawal.jain@pinaca.org"]);
+assert.equal(loginRes.status, 200);
+assert.ok(loginRes.cookie.startsWith("ftm_session="));
+// Wrong password and unknown email get the same answer.
+const wrong = await login("ujjawal.jain@pinaca.org", "not my password at all");
+const nobody = await login("nobody@pinaca.org", "whatever password 123");
+assert.deepEqual([wrong.status, nobody.status, wrong.data.error], [401, 401, nobody.data.error]);
+// Lockout: after 8 failures in 15 minutes even the right password is refused.
+for (let i = 0; i < 8; i++) await login("cofounder@pinaca.org", `guess number ${i} xx`);
+assert.equal((await login("cofounder@pinaca.org", P["cofounder@pinaca.org"])).status, 429, "locked after repeated failures");
+await owner.query(`DELETE FROM auth_attempts WHERE key = 'email:cofounder@pinaca.org'`);
+assert.equal((await login("cofounder@pinaca.org", P["cofounder@pinaca.org"])).status, 200);
+// Sessions: no cookie, a forged cookie, an expired one: all refused.
+assert.equal((await fetch(`${BASE}/api/tasks/list`)).status, 401);
+assert.equal((await fetch(`${BASE}/api/tasks/list`, { headers: { cookie: cookie.replace(/.$/, (c) => (c === "A" ? "B" : "A")) } })).status, 401, "tampered cookie");
+assert.equal((await fetch(`${BASE}/api/tasks/list`, { headers: { cookie: `ftm_session=${sign({ userId: userB, workspaceId: ws, sv: 1 }, 3600)}` } })).status, 401, "a session pointing at someone else's space");
+// Cross-site requests are blocked even with a valid cookie.
+assert.equal((await fetch(`${BASE}/api/tasks`, { method: "POST", headers: { cookie, origin: "https://evil.example", "content-type": "application/json" }, body: JSON.stringify({ text: "x" }) })).status, 403);
+// Non-admins cannot manage accounts.
+assert.equal((await apiAs(cookieB, "/api/admin/users")).status, 403);
+assert.equal((await apiAs(cookieB, "/api/admin/invite", { email: "x@pinaca.org" })).status, 403);
+assert.equal((await apiAs(cookieB, "/api/admin/users", { id: userB, action: "make_admin" })).status, 403, "cannot make themselves admin");
+// Invites: one use only; no invite over an existing account; bad tokens refused.
+assert.equal((await accept(inviteB.link, "Again", "another good password 1")).status, 410, "invite works once");
+assert.equal((await apiAs(cookie, "/api/admin/invite", { email: "cofounder@pinaca.org" })).status, 409);
+assert.equal((await accept("x#notarealtokenatallbutlongenough", "X", "some good password 1")).status, 410);
+const inviteWeak = (await apiAs(cookie, "/api/admin/invite", { email: "newhire@pinaca.org", name: "New Hire" })).data;
+assert.equal(inviteWeak.sent, true, "invite emailed from the sending account");
+const inviteMail = (await sent()).at(-1);
+assert.equal(inviteMail.to, "newhire@pinaca.org");
+assert.ok(inviteMail.text.includes(inviteWeak.link), "the email carries the link");
+for (const [pw, why] of [["short", /10 characters/], ["aaaaaaaaaaaaaa", /different characters/], ["password123", /too easy/], ["newhire-is-me-2024", /email/]]) {
+  const r = await accept(inviteWeak.link, "New Hire", pw);
+  assert.equal(r.status, 400, pw);
+  assert.match(r.data.error, why);
+}
+assert.equal((await accept(inviteWeak.link, "New Hire", "a much better passphrase")).status, 200, "weak tries did not burn the invite");
+// Forgot password: same answer whether or not the account exists; the link arrives by email; it works once.
+const f1 = await (await fetch(`${BASE}/api/auth/forgot`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "cofounder@pinaca.org" }) })).json();
+const f2 = await (await fetch(`${BASE}/api/auth/forgot`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "ghost@pinaca.org" }) })).json();
+assert.deepEqual(f1, f2);
+const resetMail = (await sent()).filter((m) => m.channel === "gmail" && m.to === "cofounder@pinaca.org").at(-1);
+assert.match(resetMail.subject, /Reset your Synapse password/);
+const resetLink = resetMail.text.match(/https?:\/\/\S+\/reset#\S+/)[0];
+const resetToken = resetLink.slice(resetLink.indexOf("#") + 1);
+assert.equal((await fetch(`${BASE}/api/auth/reset?token=${resetToken}`)).status, 200);
+const oldB = (await login("cofounder@pinaca.org", P["cofounder@pinaca.org"])).cookie;
+const rs = await fetch(`${BASE}/api/auth/reset`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: resetToken, password: "brand new passphrase 5" }) });
+assert.equal(rs.status, 200);
+assert.equal((await apiAs(oldB, "/api/tasks/list")).status, 401, "old sessions end after a reset");
+assert.equal((await login("cofounder@pinaca.org", P["cofounder@pinaca.org"])).status, 401, "old password no longer works");
+const newB = await login("cofounder@pinaca.org", "brand new passphrase 5");
+assert.equal(newB.status, 200);
+assert.equal((await fetch(`${BASE}/api/auth/reset`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: resetToken, password: "yet another passphrase" }) })).status, 410, "reset link works once");
+for (let i = 0; i < 3; i++) await fetch(`${BASE}/api/auth/forgot`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "rohit@pinaca.org" }) });
+assert.equal((await fetch(`${BASE}/api/auth/forgot`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "rohit@pinaca.org" }) })).status, 429, "reset emails are rate limited");
+// Admin: disable signs out at once and blocks sign-in; enable restores; guard rails.
+assert.equal((await apiAs(cookie, "/api/admin/users", { id: userB, action: "disable" })).status, 200);
+assert.equal((await apiAs(newB.cookie, "/api/tasks/list")).status, 401, "disabled: signed out");
+assert.equal((await login("cofounder@pinaca.org", "brand new passphrase 5")).status, 401, "disabled: cannot sign in");
+assert.equal((await apiAs(cookie, "/api/admin/users", { id: userB, action: "enable" })).status, 200);
+assert.equal((await login("cofounder@pinaca.org", "brand new passphrase 5")).status, 200);
+const meUser = (await owner.query(`SELECT id FROM users WHERE email = 'ujjawal.jain@pinaca.org'`)).rows[0].id;
+assert.equal((await apiAs(cookie, "/api/admin/users", { id: meUser, action: "disable" })).status, 400, "cannot disable yourself");
+assert.equal((await apiAs(cookie, "/api/admin/users", { id: meUser, action: "remove_admin" })).status, 400);
+const resetByAdmin = (await apiAs(cookie, "/api/admin/users", { id: userB, action: "reset_link" })).data;
+assert.match(resetByAdmin.link, /\/reset#/);
+const admList = (await apiAs(cookie, "/api/admin/users")).data;
+assert.ok(admList.users.every((u) => !("password_hash" in u)), "no password data leaves the server");
+assert.ok(!JSON.stringify(admList).includes("GST"), "admins see accounts, not anyone's tasks");
+// Delete an account: needs the email typed; removes their private space.
+const hire = (await owner.query(`SELECT id FROM users WHERE email = 'newhire@pinaca.org'`)).rows[0].id;
+const hireWs = (await owner.query(`SELECT workspace_id FROM memberships WHERE user_id = $1`, [hire])).rows[0].workspace_id;
+assert.equal((await apiAs(cookie, "/api/admin/users", { id: hire, action: "delete", confirm: "wrong@pinaca.org" })).status, 400);
+assert.equal((await apiAs(cookie, "/api/admin/users", { id: hire, action: "delete", confirm: "newhire@pinaca.org" })).status, 200);
+assert.equal((await owner.query(`SELECT count(*)::int AS n FROM workspaces WHERE id = $1`, [hireWs])).rows[0].n, 0);
+assert.equal((await login("newhire@pinaca.org", "a much better passphrase")).status, 401);
+assert.ok((await owner.query(`SELECT count(*)::int AS n FROM admin_audit`)).rows[0].n >= 6, "admin actions are logged");
+// Security headers on pages.
+const page = await fetch(`${BASE}/`);
+assert.equal(page.headers.get("x-frame-options"), "DENY");
+assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+assert.equal(page.headers.get("x-powered-by"), null);
+console.log("ok: accounts (sign-in, lockout, sessions, cross-site, invites, password rules, forgot and reset, admin, delete, headers)");
+
 // ---- Nobody muted was ever contacted ----
 const muted = (await owner.query("SELECT whatsapp_number, email FROM people WHERE muted")).rows.flatMap((p) => [p.whatsapp_number, p.email]).filter(Boolean);
-assert.ok(!(await sent()).some((m) => muted.includes(m.to)), "muted people got nothing");
+// (Account emails the admin chose to send, like invites and resets, are not task alerts.)
+assert.ok(!(await sent()).some((m) => muted.includes(m.to) && !(m.channel === "gmail" && m.from?.startsWith("Synapse"))), "muted people got nothing");
 await owner.end();
 console.log("e2e: all checks passed");
 process.exit(0); // the imported bridge module keeps database and queue connections open

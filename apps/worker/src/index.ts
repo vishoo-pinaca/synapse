@@ -1,6 +1,6 @@
 import { Queue, Worker } from "bullmq";
 import { listWorkspaces } from "@ftm/db";
-import { connection, type InboundJob, type SlackEventJob, type WhatsAppJob } from "@ftm/integrations";
+import { connection, pruneAttempts, type InboundJob, type SlackEventJob, type WhatsAppJob } from "@ftm/integrations";
 import { processRawMessage } from "./pipeline.js";
 import { pollAllGmail } from "./gmail.js";
 import { handleSlackEvent } from "./slack.js";
@@ -26,11 +26,13 @@ new Worker<WhatsAppJob>("whatsapp-events", (job) => handleWhatsApp(job.data), { 
 const scheduler = new Queue("scheduler", { connection });
 await scheduler.upsertJobScheduler("tick", { pattern: "* * * * *" }, { name: "tick" });
 await scheduler.upsertJobScheduler("gmail-poll", { every: 120_000 }, { name: "gmail-poll" });
+await scheduler.upsertJobScheduler("cleanup", { pattern: "17 * * * *" }, { name: "cleanup" });
 
 new Worker(
   "scheduler",
   async (job) => {
     if (job.name === "gmail-poll") return pollAllGmail();
+    if (job.name === "cleanup") return pruneAttempts();
     const now = new Date();
     for (const ws of await listWorkspaces()) {
       const parts = new Intl.DateTimeFormat("en-GB", { timeZone: ws.timezone, hour: "numeric", minute: "numeric", hourCycle: "h23" })

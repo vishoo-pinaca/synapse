@@ -35,7 +35,7 @@ function insertRelative(full: string[], visible: string[], id: string, index: nu
   return rest;
 }
 
-export function App({ firstName }: { firstName: string }) {
+export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [tab, setTab] = useState<Tab>("today");
   const [area, setArea] = useState<Area>("all");
@@ -282,7 +282,7 @@ export function App({ firstName }: { firstName: string }) {
         )}
 
         {data && tab === "ask" && <Ask data={data} tz={tz} onOpen={setOpenId} say={say} />}
-        {data && tab === "apps" && <Apps data={data} say={say} onChanged={load} firstRun={data.connections.length === 0 && data.tasks.length === 0} />}
+        {data && tab === "apps" && <Apps data={data} say={say} onChanged={load} isAdmin={isAdmin} firstRun={data.connections.length === 0 && data.tasks.length === 0} />}
       </main>
 
       <button className="fab" aria-label="Quick capture" onClick={() => setCaptureOpen(true)}><Icon name="plus" size={24} /></button>

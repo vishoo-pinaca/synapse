@@ -5,11 +5,21 @@ WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile && pnpm -r build
 RUN pnpm deploy --filter @ftm/worker --prod --legacy /out/worker \
- && pnpm deploy --filter @ftm/db --prod --legacy /out/db
+ && pnpm deploy --filter @ftm/db --prod --legacy /out/db \
+ && pnpm deploy --filter @ftm/wa-bridge --prod --legacy /out/wa-bridge
 
 FROM node:22-alpine AS worker
 WORKDIR /app
 COPY --from=build /out/worker .
+USER node
+CMD ["node", "dist/index.js"]
+
+# Read-only WhatsApp linked-device bridge. Its login keys live in the /data volume.
+FROM node:22-alpine AS wa-bridge
+WORKDIR /app
+COPY --from=build /out/wa-bridge .
+RUN mkdir -p /data && chown node:node /data && chmod 700 /data
+ENV WA_BRIDGE_DATA=/data
 USER node
 CMD ["node", "dist/index.js"]
 
