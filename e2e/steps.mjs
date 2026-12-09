@@ -472,6 +472,13 @@ await saveConnection(ws, "google", "ujjawal.jain@pinaca.org", { refresh_token: "
 r = await raw(`/api/tasks/${contract.id}/reply`, { method: "POST", body: JSON.stringify({ text: "y".repeat(4001) }) });
 assert.equal(r.status, 400);
 assert.match((await r.json()).error, /too long for whatsapp/);
+// Disconnecting a tool keeps its tasks; replying then explains why it cannot be sent.
+await api("/api/connections", { provider: "whatsapp", account_ref: "1234567890" }, "DELETE");
+r = await raw(`/api/tasks/${contract.id}/reply`, { method: "POST", body: JSON.stringify({ text: "ok" }) });
+assert.equal(r.status, 400);
+assert.match((await r.json()).error, /not connected any more/);
+assert.ok((await api("/api/tasks/list")).tasks.some((t) => t.id === contract.id), "its tasks stay");
+await saveConnection(ws, "whatsapp", "1234567890", { access_token: "EAAG-fake-token-for-tests-123", phone_number_id: "1234567890" });
 console.log("ok: lost Slack/Gmail access is detected, explained and fixed by reconnecting; channel limits");
 
 // Claude outage: the person gets a plain message; captured text is kept and retried later.

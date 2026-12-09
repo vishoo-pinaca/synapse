@@ -2,7 +2,7 @@
 // device (like WhatsApp Web) and turns messages in the groups they choose into
 // tasks. It never sends messages, read receipts or "online" presence. Session
 // keys stay in this server's volume; messages go only to this app's database.
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState, type WASocket } from "baileys";
 import pino from "pino";
@@ -143,7 +143,7 @@ async function stop(ws: string) {
     await s.sock.logout().catch(() => s.sock.end(undefined));
   }
   await rm(authDir(ws), { recursive: true, force: true });
-  await setState(ws, { status: "off", qr: null, phone: null, error: null });
+  await setState(ws, { status: "off", qr: null, phone: null, error: null }).catch(() => {}); // the space may be gone
 }
 
 /** Every few seconds: start or stop links as users ask, and pick up group choices. */
@@ -153,12 +153,18 @@ async function tick() {
     lastBeat = Date.now();
     await heartbeat("wa-bridge", { linked: [...sessions.values()].length }).catch((e) => logger.error({ err: e }, "heartbeat failed"));
   }
-  for (const { id: ws } of await listWorkspaces()) {
+  const live = new Set((await listWorkspaces()).map((w) => w.id));
+  for (const ws of live) {
     const { wanted, rules } = await loadRules(ws);
     const s = sessions.get(ws);
     if (wanted && !s && !reconnecting.has(ws)) await start(ws);
     else if (!wanted && s) await stop(ws);
     else if (s) s.rules = rules;
+  }
+  // An admin deleted an account: log its WhatsApp out and erase its keys from disk.
+  for (const ws of [...sessions.keys()]) if (!live.has(ws)) await stop(ws).catch((err) => logger.error({ err }, "stop failed"));
+  for (const dir of await readdir(DATA).catch(() => [] as string[])) {
+    if (/^[0-9a-f-]{36}$/.test(dir) && !live.has(dir) && !sessions.has(dir)) await rm(path.join(DATA, dir), { recursive: true, force: true });
   }
 }
 

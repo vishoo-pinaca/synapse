@@ -1,0 +1,26 @@
+# Changelog
+
+Newest first. Each entry says what changed for people using Synapse and anything the server team must do when updating.
+
+## 2026-12-09: first release candidate
+
+For people:
+
+- **Accounts:** email and password sign-in; admins invite people (email or copy link), reset passwords, sign people out everywhere, disable, delete, make admin. Forgot-password by email.
+- **Private spaces:** every person has their own; people you assign work to see only that task; admins cannot see anyone's tasks.
+- **Pick your tools:** Gmail (more than one account), Slack (as yourself), WhatsApp groups (read-only linked device), WhatsApp Business bot. All optional.
+- **Replies on the original channel:** email reply-all with the right To and Cc in the same thread; Slack in the same channel and thread, as you; WhatsApp bot; WhatsApp groups stay manual. The recipients are shown before sending.
+- **Today list** in your exact order that learns from your drags; **Kanban board**; **Review** inbox (nothing is assigned without your OK); **Ask** in plain English; quick capture by typing or dictation; personal tasks.
+- Clear messages when something breaks: lost Slack/Gmail access shows **Needs reconnecting** with a Reconnect button; Claude outages explain themselves; messages are retried for up to 3 days.
+
+For the server team:
+
+- New services: `wa-bridge` (with the `wabridge` volume). New settings: `MAIL_FROM_ACCOUNT`, optional `WA_BRIDGE_*`. See `.env.example`.
+- First admin: `docker compose run --rm migrate node dist/admin.js invite ujjawal.jain@pinaca.org --admin`.
+- Google is no longer used for sign-in; only the redirect URI `https://tasks.pinaca.org/api/auth/google/callback` is needed.
+- Slack app: re-apply `deploy/slack-app-manifest.yml` (new user scopes `channels:read`, `groups:read`, `im:read`, `mpim:read`).
+- `/api/health` now reports `worker` and `wa_bridge`.
+
+## 2026-12-08: skeleton
+
+- Multi-tenant database with row-level security, Claude pipeline (noise filter, extraction, duplicates), Gmail poller, Slack install and events, Docker Compose with automatic HTTPS, CI.
