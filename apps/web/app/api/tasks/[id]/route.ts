@@ -18,7 +18,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     }
     if (b.priority !== undefined) { if (!PRIORITIES.includes(b.priority)) return bad("Unknown priority"); set("priority", b.priority); }
     if (b.area !== undefined) { if (!["work", "personal"].includes(b.area)) return bad("Unknown area"); set("area", b.area); }
-    if (b.owner_id !== undefined) set("owner_id", b.owner_id);
+    if (b.owner_id !== undefined) {
+      if (b.owner_id !== null && !(await db.query(`SELECT 1 FROM people WHERE id = $1`, [b.owner_id])).rowCount) return bad("Unknown person");
+      set("owner_id", b.owner_id);
+    }
     if (b.due_at !== undefined) set("due_at", b.due_at);
     if (typeof b.title === "string" && b.title.trim()) set("title", b.title.trim());
     if (!sets.length) return bad("Nothing to change");

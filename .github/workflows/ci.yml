@@ -66,6 +66,17 @@ jobs:
           node apps/worker/dist/index.js > worker.log 2>&1 &
           (cd apps/web && npx next start -p 3077 > ../../web.log 2>&1 &)
           node e2e/steps.mjs
+      - name: Browser checks (drag and drop with mouse, keyboard and touch)
+        run: |
+          pnpm --filter @ftm/e2e exec playwright install --with-deps chromium
+          SHOTS=shots node e2e/ui.mjs
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore
       - name: Logs on failure
         if: failure()
         run: tail -n 100 fake-claude.log worker.log web.log || true

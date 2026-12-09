@@ -2,5 +2,11 @@
   "name": "@ftm/e2e",
   "private": true,
   "type": "module",
-  "dependencies": { "@ftm/integrations": "workspace:*", "pg": "^8.13.1" }
+  "dependencies": {
+    "@ftm/integrations": "workspace:*",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
 }

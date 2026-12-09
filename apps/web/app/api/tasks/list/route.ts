@@ -14,6 +14,12 @@ export async function GET() {
     );
     const { rows: people } = await db.query(`SELECT id, name, is_me, muted, kind FROM people ORDER BY is_me DESC, name`);
     const { rows: ws } = await db.query(`SELECT name, timezone, priority_model FROM workspaces WHERE id = $1`, [s.workspaceId]);
-    return Response.json({ todayIds, tasks, people, workspace: { name: ws[0].name, timezone: ws[0].timezone, learnedFrom: ws[0].priority_model?.updates ?? 0 } });
+    const { rows: connections } = await db.query(
+      `SELECT provider, account_ref, config->>'team_name' AS team_name FROM connections WHERE status = 'active' ORDER BY provider`,
+    );
+    return Response.json({
+      todayIds, tasks, people, connections,
+      workspace: { name: ws[0].name, timezone: ws[0].timezone, learnedFrom: ws[0].priority_model?.updates ?? 0 },
+    });
   });
 }

@@ -1,17 +1,23 @@
 import type { Metadata, Viewport } from "next";
+import { Inter } from "next/font/google";
+import "./globals.css";
+
+// Downloaded at build time and served from this app, not from Google.
+const inter = Inter({ subsets: ["latin"], display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Founder Task Manager",
+  title: "Tasks",
   description: "Every task from Gmail, Slack and WhatsApp in one place",
   manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Tasks", statusBarStyle: "default" },
 };
 
-export const viewport: Viewport = { themeColor: "#111827", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#F6F6F3", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body style={{ fontFamily: "system-ui, sans-serif", margin: 0 }}>{children}</body>
+    <html lang="en" className={inter.className}>
+      <body>{children}</body>
     </html>
   );
 }
