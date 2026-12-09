@@ -1,3 +1,4 @@
+import { readJson } from "../../../../lib/api";
 import { pool } from "@ftm/db";
 import { normaliseEmail, recordAttempt, tooManyAttempts, verifyPassword } from "@ftm/integrations";
 import { clientIp, ensureOwnWorkspace, signedInResponse } from "../../../../lib/auth";
@@ -7,7 +8,7 @@ const WRONG = "Email or password is wrong";
 // Email and password sign-in. Failures are limited per account and per network,
 // and the answer never says whether an account exists.
 export async function POST(req: Request) {
-  const b = await req.json().catch(() => ({}));
+  const b = await readJson(req).catch(() => ({}));
   const email = normaliseEmail(b.email);
   const password = typeof b.password === "string" ? b.password : "";
   const ip = await clientIp();

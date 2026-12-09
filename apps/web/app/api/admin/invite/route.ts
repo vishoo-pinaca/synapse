@@ -1,3 +1,4 @@
+import { readJson } from "../../../../lib/api";
 import { pool } from "@ftm/db";
 import { audit, createAuthToken, normaliseEmail, sendSystemEmail, validEmail } from "@ftm/integrations";
 import { asAdmin } from "../../../../lib/admin";
@@ -5,7 +6,7 @@ import { publicUrl } from "../../../../lib/auth";
 
 // Invite someone: a one-time link valid for 3 days, emailed if a sending account is set up.
 export async function POST(req: Request) {
-  const b = await req.json().catch(() => ({}));
+  const b = await readJson(req).catch(() => ({}));
   return asAdmin(async (s) => {
     const email = normaliseEmail(b.email);
     const name = typeof b.name === "string" ? b.name.trim().slice(0, 80) : "";
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
 
 // Cancel an invite that has not been used.
 export async function DELETE(req: Request) {
-  const b = await req.json().catch(() => ({}));
+  const b = await readJson(req).catch(() => ({}));
   return asAdmin(async (s) => {
     const { rows } = await pool().query(`UPDATE auth_tokens SET used_at = now() WHERE id = $1 AND kind = 'invite' AND used_at IS NULL RETURNING email`, [b.id]);
     if (!rows[0]) return Response.json({ error: "Not found" }, { status: 404 });

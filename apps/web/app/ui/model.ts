@@ -28,7 +28,7 @@ export interface Task {
   duplicates: number;
 }
 export interface Person { id: string; name: string; email: string | null; whatsapp_number: string | null; is_me: boolean; muted: boolean; kind: string }
-export interface Connection { provider: string; account_ref: string; team_name: string | null }
+export interface Connection { provider: string; account_ref: string; team_name: string | null; status?: string }
 export interface Data {
   todayIds: string[];
   tasks: Task[];

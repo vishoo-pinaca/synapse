@@ -48,6 +48,13 @@ export async function removeConnection(workspaceId: string, provider: Provider, 
   return true;
 }
 
+/** Flags a connection whose access was revoked, so the app can ask for a reconnect. */
+export async function markReconnect(workspaceId: string, provider: Provider, accountRef: string): Promise<void> {
+  await withWorkspace(workspaceId, (db) =>
+    db.query(`UPDATE connections SET status = 'reconnect' WHERE provider = $1 AND account_ref = $2`, [provider, accountRef]),
+  );
+}
+
 export interface Connection<C> {
   id: string;
   workspaceId: string;

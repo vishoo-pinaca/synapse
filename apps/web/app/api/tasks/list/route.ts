@@ -15,7 +15,7 @@ export async function GET() {
     const { rows: people } = await db.query(`SELECT id, name, email, whatsapp_number, is_me, muted, kind FROM people ORDER BY is_me DESC, name`);
     const { rows: ws } = await db.query(`SELECT name, timezone, priority_model FROM workspaces WHERE id = $1`, [s.workspaceId]);
     const { rows: connections } = await db.query(
-      `SELECT provider, account_ref, config->>'team_name' AS team_name FROM connections WHERE status = 'active' ORDER BY provider`,
+      `SELECT provider, account_ref, config->>'team_name' AS team_name, status FROM connections WHERE status IN ('active', 'reconnect') ORDER BY provider, created_at`,
     );
     return Response.json({
       todayIds, tasks, people, connections,

@@ -1,6 +1,6 @@
 import { withWorkspace } from "@ftm/db";
 import {
-  allRoutes, getConnection, GoogleApiError, googleAccessToken, gmailCurrentHistoryId, gmailGetMessage,
+  allRoutes, getConnection, markReconnect, ReconnectNeeded, GoogleApiError, googleAccessToken, gmailCurrentHistoryId, gmailGetMessage,
   gmailNewMessageIds, hasGmail, gmailRecentIds, inboundQueue, insertRawMessage, updateConnectionConfig, type GoogleCredentials,
 } from "@ftm/integrations";
 
@@ -10,6 +10,11 @@ export async function pollAllGmail(): Promise<void> {
     try {
       await pollGmail(route.workspaceId, route.key);
     } catch (err) {
+      if (err instanceof ReconnectNeeded) {
+        await markReconnect(route.workspaceId, "google", route.key).catch(() => {});
+        console.warn(`gmail ${route.key}: access revoked, marked for reconnect`);
+        continue;
+      }
       console.error(`gmail poll failed for ${route.key}:`, err instanceof Error ? err.message : err);
     }
   }

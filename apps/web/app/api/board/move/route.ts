@@ -1,10 +1,10 @@
-import { authed, bad } from "../../../../lib/api";
+import { authed, bad, readJson } from "../../../../lib/api";
 
 const COLUMNS = ["suggested", "todo", "in_progress", "waiting", "done"];
 
 // A card was dropped on the board: new column and the column's new order.
 export async function POST(req: Request) {
-  const { id, status, order } = await req.json();
+  const { id, status, order } = await readJson(req);
   if (typeof id !== "string" || !COLUMNS.includes(status) || !Array.isArray(order)) return bad("id, status and order are required");
   return authed(async (db, s) => {
     const { rows } = await db.query(`SELECT status FROM tasks WHERE id = $1`, [id]);

@@ -1,4 +1,4 @@
-import { extractTasks, filterMessage, findDuplicate, ModelRefusalError, type InboundMessage, type WorkspaceContext } from "@ftm/ai";
+import { extractTasks, filterMessage, findDuplicate, ModelRefusalError, type ExtractedTask, type InboundMessage, type WorkspaceContext } from "@ftm/ai";
 import { withWorkspace, type Db } from "@ftm/db";
 import { getConnection, sendWhatsAppText, type WhatsAppCredentials } from "@ftm/integrations";
 
@@ -48,9 +48,12 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
       }
     }
 
-    const extracted = await extractTasks(msg, ctx.ai);
+    const extracted = (await extractTasks(msg, ctx.ai)).map(cleanTask).filter((t) => t.title);
     const added: string[] = [];
 
+    // All model calls first, then one transaction for every write. A retry after a
+    // crash then starts from a clean slate instead of adding the same tasks twice.
+    const plans: { t: ExtractedTask; ownerId: string | null; waitingOnId: string | null; duplicateOf: string | null }[] = [];
     for (const t of extracted) {
       // Personal tasks always belong to the founder.
       const ownerId = t.area === "personal" ? ctx.meId : resolvePerson(ctx, t.owner);
@@ -68,9 +71,15 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
         );
         return rows as { id: string; title: string; details: string | null }[];
       });
-      const duplicateOf = await findDuplicate({ title: t.title, details: t.details }, candidates);
+      const duplicateOf = candidates.length ? await findDuplicate({ title: t.title, details: t.details }, candidates) : null;
+      plans.push({ t, ownerId, waitingOnId, duplicateOf });
+    }
 
-      await withWorkspace(workspaceId, async (db) => {
+    const processed = await withWorkspace(workspaceId, async (db) => {
+      // Another worker may have finished this message meanwhile: lock it and check.
+      const still = await db.query(`SELECT 1 FROM raw_messages WHERE id = $1 AND status = 'pending' FOR UPDATE`, [rawMessageId]);
+      if (!still.rowCount) return false;
+      for (const { t, ownerId, waitingOnId, duplicateOf } of plans) {
         if (duplicateOf) {
           await db.query(
             `INSERT INTO task_sources (task_id, raw_message_id, workspace_id, is_duplicate)
@@ -81,7 +90,7 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
             `INSERT INTO task_events (workspace_id, task_id, kind, data) VALUES ($1, $2, 'duplicate_merged', $3)`,
             [workspaceId, duplicateOf, { raw_message_id: rawMessageId, source: msg.source }],
           );
-          return;
+          continue;
         }
         // Assigning to someone else needs the founder's OK unless auto-assign is on.
         const needsReview =
@@ -103,12 +112,11 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
         await db.query(`INSERT INTO task_events (workspace_id, task_id, kind, data) VALUES ($1, $2, 'created', $3)`, [
           workspaceId, taskId, { source: msg.source },
         ]);
-      });
-    }
-
-    await withWorkspace(workspaceId, (db) =>
-      db.query(`UPDATE raw_messages SET status = 'processed' WHERE id = $1`, [rawMessageId]),
-    );
+      }
+      await db.query(`UPDATE raw_messages SET status = 'processed' WHERE id = $1`, [rawMessageId]);
+      return true;
+    });
+    if (!processed) return;
     if (isCapture && msg.source === "whatsapp") await confirmOnWhatsApp(workspaceId, row.reply_meta, added);
   } catch (err) {
     if (err instanceof ModelRefusalError) {
@@ -144,11 +152,32 @@ async function loadContext(db: Db, workspaceId: string): Promise<LoadedContext> 
   };
 }
 
-function resolvePerson(ctx: LoadedContext, name: string | null): string | null {
+/** Keeps whatever the model returns inside sane bounds before it reaches the database. */
+export function cleanTask(t: ExtractedTask): ExtractedTask {
+  const oneLine = (v: string) => v.replace(/\s+/g, " ").trim();
+  return {
+    ...t,
+    title: oneLine(t.title ?? "").slice(0, 200),
+    details: t.details ? t.details.trim().slice(0, 4000) || null : null,
+    confidence: Number.isFinite(t.confidence) ? Math.min(1, Math.max(0, t.confidence)) : 0,
+    tags: [...new Set((t.tags ?? []).map((x) => oneLine(x).toLowerCase().slice(0, 30)).filter(Boolean))].slice(0, 3),
+  };
+}
+
+/**
+ * Matches the model's name to a person: exact full name first, then a first name
+ * or nickname that fits exactly one person. Never guesses between two people.
+ */
+export function resolvePerson(ctx: { meId: string | null; people: { id: string; name: string; is_me?: boolean }[] }, name: string | null): string | null {
   if (!name) return null;
-  if (name.toLowerCase() === "me") return ctx.meId;
-  const n = name.trim().toLowerCase();
-  return ctx.people.find((p) => p.name.toLowerCase() === n)?.id ?? null;
+  const n = name.trim().toLowerCase().replace(/^@/, "");
+  if (!n) return null;
+  if (n === "me" || n === "myself" || n === "i") return ctx.meId;
+  const exact = ctx.people.filter((p) => p.name.trim().toLowerCase() === n);
+  if (exact.length === 1) return exact[0].id;
+  if (exact.length > 1) return null;
+  const first = ctx.people.filter((p) => p.name.trim().toLowerCase().split(/\s+/)[0] === n.split(/\s+/)[0]);
+  return first.length === 1 ? first[0].id : null;
 }
 
 /**
@@ -165,6 +194,8 @@ export function parseDue(due: string | null, timeZone: string): Date | null {
   if (!m) return null;
   const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4] ?? "18", m[5] ?? "00"].map(Number);
   const guess = Date.UTC(y, mo - 1, d, h, mi);
+  const check = new Date(guess);
+  if (check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || h > 23 || mi > 59) return null; // e.g. 31 June
   return new Date(guess - tzOffsetMs(guess, timeZone));
 }
 

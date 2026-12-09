@@ -1,10 +1,10 @@
 import { formatAddress, replyAllRecipients, sendReply } from "@ftm/integrations";
-import { authed, bad } from "../../../../../lib/api";
+import { authed, bad, readJson } from "../../../../../lib/api";
 
 // Reply on the channel the task came from, in the same thread.
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const { text } = await req.json();
+  const { text } = await readJson(req);
   if (typeof text !== "string" || !text.trim()) return bad("Write a reply first");
   return authed(async (db, s) => {
     const { rows } = await db.query(

@@ -1,4 +1,5 @@
 // WhatsApp Cloud API: webhook verification, inbound parsing, sending text.
+import { ReconnectNeeded, UserError } from "./errors.js";
 import { createHmac } from "node:crypto";
 import { required } from "@ftm/db";
 import { safeEqual } from "./crypto.js";
@@ -74,11 +75,13 @@ export async function sendWhatsAppText(creds: WhatsAppCredentials, to: string, b
       ...(replyTo ? { context: { message_id: replyTo } } : {}),
     }),
   });
-  const data = (await res.json()) as { messages?: { id: string }[]; error?: { message: string; code: number } };
+  const data = (await res.json().catch(() => ({}))) as { messages?: { id: string }[]; error?: { message: string; code: number } };
   if (!res.ok || !data.messages?.[0]) {
+    // 190: the access token expired or was revoked.
+    if (res.status === 401 || data.error?.code === 190) throw new ReconnectNeeded("whatsapp", "The WhatsApp bot's access token stopped working. Disconnect the bot in Apps and connect it with a new permanent token.");
     // 131047: more than 24 hours since the person last wrote; only templates may be sent.
-    const hint = data.error?.code === 131047 ? " (over 24 hours since their last message: WhatsApp only allows template messages now)" : "";
-    throw new Error(`WhatsApp send failed: ${data.error?.message ?? res.status}${hint}`);
+    if (data.error?.code === 131047) throw new UserError("It is over 24 hours since they last wrote, so WhatsApp only allows template messages now. Reply in WhatsApp yourself.");
+    throw new Error(`WhatsApp send failed: ${data.error?.message ?? res.status}`);
   }
   return data.messages[0].id;
 }

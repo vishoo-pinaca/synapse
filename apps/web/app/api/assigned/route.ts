@@ -1,5 +1,5 @@
 import { pool, withAssignee } from "@ftm/db";
-import { bad } from "../../../lib/api";
+import { bad, readJson } from "../../../lib/api";
 import { getSession } from "../../../lib/session";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ export async function GET() {
 export async function POST(req: Request) {
   const email = await myEmail();
   if (!email) return Response.json({ error: "Sign in first" }, { status: 401 });
-  const { id, status } = await req.json();
+  const { id, status } = await readJson(req);
   if (typeof id !== "string" || !["todo", "in_progress", "waiting", "done"].includes(status)) return bad("id and status are required");
   const n = await withAssignee(email, async (db) =>
     (await db.query(

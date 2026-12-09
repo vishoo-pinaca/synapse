@@ -6,6 +6,7 @@
 import http from "node:http";
 let calls = 0;
 const sent = [];
+let fail = {};
 const prompts = []; // every prompt sent to "Claude", to prove what it was (not) shown
 
 // A small Slack team: who is in which conversation. Tokens map to people.
@@ -22,6 +23,7 @@ function claude(r) {
   const user = JSON.stringify(r.messages);
   if (sys.includes("screen incoming")) return { actionable: true, category: "request", reason: "asks for a deliverable" };
   if (sys.includes("turn a founder")) {
+    if (user.includes("milk")) return { tasks: [] };
     if (user.includes("Mom")) return { tasks: [
       { title: "Call Mom", details: null, owner: "me", waiting_on: null, due: null, priority: "high", area: "personal", tags: ["family"], confidence: 0.95 } ] };
     if (user.includes("dinner")) return { tasks: [
@@ -54,9 +56,15 @@ http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     if (req.method === "GET" && url.pathname === "/_sent") return res.end(JSON.stringify(sent));
     if (req.method === "GET" && url.pathname === "/_prompts") return res.end(JSON.stringify(prompts));
+    // Tests switch on one failure at a time: { slack_post: "not_in_channel" }, { gmail_send: 401 }, { claude: 529 }.
+    if (req.method === "POST" && url.pathname === "/_fail") { fail = JSON.parse(body || "{}"); return res.end("{}"); }
     if (url.pathname === "/google/token") {
       const p = Object.fromEntries(new URLSearchParams(body));
       return res.end(JSON.stringify({ access_token: "ya29.fake-for-" + p.refresh_token, expires_in: 3600, scope: "gmail.readonly gmail.send" }));
+    }
+    if (url.pathname === "/gmail/messages/send" && fail.gmail_send) {
+      res.statusCode = fail.gmail_send;
+      return res.end(JSON.stringify({ error: { code: fail.gmail_send, message: "Request had invalid authentication credentials." } }));
     }
     if (url.pathname === "/gmail/messages/send") {
       const m = JSON.parse(body);
@@ -76,6 +84,7 @@ http.createServer((req, res) => {
       const method = url.pathname.slice(7);
       const p = Object.fromEntries(new URLSearchParams(body));
       const who = SLACK_TOKENS[(req.headers.authorization ?? "").replace("Bearer ", "")];
+      if (method === "chat.postMessage" && fail.slack_post) return res.end(JSON.stringify({ ok: false, error: fail.slack_post }));
       if (method === "chat.postMessage") sent.push({ channel: "slack", to: p.channel, text: p.text, thread_ts: p.thread_ts ?? null, auth: req.headers.authorization });
       if (method === "conversations.info" || method === "conversations.members") {
         const c = SLACK_CONVOS[p.channel];
@@ -87,6 +96,10 @@ http.createServer((req, res) => {
       if (method === "chat.getPermalink") return res.end(JSON.stringify({ ok: true, permalink: `https://slack.example/${p.channel}/${p.message_ts}` }));
       if (method === "users.info") return res.end(JSON.stringify({ ok: true, user: { real_name: "Priya", profile: { real_name: "Priya" } } }));
       return res.end(JSON.stringify({ ok: true, ts: "1765200001.000200" }));
+    }
+    if (fail.claude) {
+      res.statusCode = fail.claude;
+      return res.end(JSON.stringify({ type: "error", error: { type: fail.claude === 401 ? "authentication_error" : "overloaded_error", message: "fake failure" } }));
     }
     calls++;
     const r = JSON.parse(body);

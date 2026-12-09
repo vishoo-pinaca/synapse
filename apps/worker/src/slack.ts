@@ -1,6 +1,6 @@
 import { withWorkspace } from "@ftm/db";
 import {
-  getConnection, inboundQueue, insertRawMessage, isIngestible, slackAccountRef, slackPermalink, slackPlaceFor, slackRelevant,
+  getConnection, inboundQueue, markReconnect, ReconnectNeeded, insertRawMessage, isIngestible, slackAccountRef, slackPermalink, slackPlaceFor, slackRelevant,
   slackUserName, type SlackCredentials, type SlackEventJob, type SlackMessageEvent,
 } from "@ftm/integrations";
 
@@ -21,7 +21,14 @@ export async function handleSlackEvent(job: SlackEventJob): Promise<void> {
   const c = conn.credentials;
   if (e.user === c.bot_user_id) return;
 
-  const place = await slackPlaceFor(c.user_token!, c.authed_user_id, e.channel);
+  let place;
+  try {
+    place = await slackPlaceFor(c.user_token!, c.authed_user_id, e.channel);
+  } catch (err) {
+    // Their Slack access was revoked: stop reading for them and ask them to reconnect.
+    if (err instanceof ReconnectNeeded) return markReconnect(job.workspaceId, "slack", conn.accountRef);
+    throw err;
+  }
   if (!slackRelevant(e, c.authed_user_id, place)) return;
 
   const [permalink, senderName] = await Promise.all([slackPermalink(c.user_token!, e.channel, e.ts), slackUserName(c.bot_token, e.user!)]);

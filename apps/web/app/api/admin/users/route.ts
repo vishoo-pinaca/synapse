@@ -1,3 +1,4 @@
+import { readJson } from "../../../../lib/api";
 import { pool, withUser } from "@ftm/db";
 import { audit, createAuthToken, sendSystemEmail } from "@ftm/integrations";
 import { asAdmin } from "../../../../lib/admin";
@@ -23,7 +24,7 @@ export async function GET() {
 const ACTIONS = ["disable", "enable", "reset_link", "make_admin", "remove_admin", "sign_out", "delete"];
 
 export async function POST(req: Request) {
-  const b = await req.json().catch(() => ({}));
+  const b = await readJson(req).catch(() => ({}));
   return asAdmin(async (s) => {
     if (typeof b.id !== "string" || !ACTIONS.includes(b.action)) return Response.json({ error: "id and action are required" }, { status: 400 });
     const u = (await pool().query(`SELECT id, name, email, is_admin, disabled_at FROM users WHERE id = $1`, [b.id])).rows[0];

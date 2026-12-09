@@ -1,3 +1,4 @@
+import { readJson } from "../../../../lib/api";
 import { pool } from "@ftm/db";
 import { audit, hashPassword, passwordProblem, peekAuthToken, useAuthToken } from "@ftm/integrations";
 import { ensureOwnWorkspace, signedInResponse } from "../../../../lib/auth";
@@ -9,7 +10,7 @@ export async function GET(req: Request) {
 
 // Accept an invite: set your name and password, and get your own private space.
 export async function POST(req: Request) {
-  const b = await req.json().catch(() => ({}));
+  const b = await readJson(req).catch(() => ({}));
   const t = await peekAuthToken(b.token, "invite");
   if (!t) return Response.json({ error: "This invite has expired or was already used. Ask for a new one." }, { status: 410 });
   const name = typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 80) : t.name;

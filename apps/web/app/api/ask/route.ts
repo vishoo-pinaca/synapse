@@ -1,10 +1,11 @@
 import { answerQuestion } from "@ftm/ai";
-import { authed, bad } from "../../../lib/api";
+import { authed, bad, readJson } from "../../../lib/api";
 
 // "What's pending with Rahul?" answered from the task list.
 export async function POST(req: Request) {
-  const { question } = await req.json();
+  const { question } = await readJson(req);
   if (typeof question !== "string" || !question.trim()) return bad("Ask a question first");
+  if (question.length > 1000) return bad("Keep the question under 1,000 characters");
   return authed(async (db, s) => {
     const { rows: tasks } = await db.query(
       `SELECT t.id, t.title, t.status, o.name AS owner, w.name AS waiting_on, t.due_at::text AS due, t.area, t.priority, t.source

@@ -1,4 +1,5 @@
 // Slack app install (OAuth v2), request signing, and event normalisation.
+import { ReconnectNeeded, SLACK_AUTH_ERRORS } from "./errors.js";
 import { createHmac } from "node:crypto";
 import { required } from "@ftm/db";
 import { safeEqual } from "./crypto.js";
@@ -91,6 +92,12 @@ export function isIngestible(e: SlackMessageEvent): boolean {
   return !e.subtype || e.subtype === "file_share" || e.subtype === "thread_broadcast";
 }
 
+export class SlackApiError extends Error {
+  constructor(public method: string, public code: string) {
+    super(`Slack ${method} failed: ${code}`);
+  }
+}
+
 export async function slackApi<T>(token: string, method: string, params: Record<string, string>): Promise<T> {
   // POST form-encoded: works for every Web API method, reads and writes alike.
   const res = await fetch(`${process.env.SLACK_API_URL ?? "https://slack.com/api"}/${method}`, {
@@ -98,8 +105,12 @@ export async function slackApi<T>(token: string, method: string, params: Record<
     headers: { authorization: `Bearer ${token}`, "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(Object.entries(params).filter(([, v]) => v != null)),
   });
+  if (res.status === 429) throw new SlackApiError(method, "ratelimited");
   const data = (await res.json()) as { ok: boolean; error?: string } & T;
-  if (!data.ok) throw new Error(`Slack ${method} failed: ${data.error}`);
+  if (!data.ok) {
+    if (SLACK_AUTH_ERRORS.has(data.error ?? "")) throw new ReconnectNeeded("slack");
+    throw new SlackApiError(method, data.error ?? "unknown_error");
+  }
   return data;
 }
 

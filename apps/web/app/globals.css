@@ -142,6 +142,8 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .conn:first-child { border-top: 0; }
 .status-ok { color: var(--ok); font-size: 13px; font-weight: 600; }
 .status-off { color: var(--muted); font-size: 13px; }
+.status-warn { color: var(--warn); font-size: 13px; font-weight: 600; }
+.notice { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; margin-top: 10px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 body.is-dragging .board { scroll-snap-type: none; } /* snapping would undo edge auto-scroll */
 .grid2 > * { min-width: 0; }

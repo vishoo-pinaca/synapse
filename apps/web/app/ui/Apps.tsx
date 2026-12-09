@@ -38,12 +38,14 @@ export function Apps({ data, say, onChanged, firstRun, isAdmin }: { data: Data; 
       )}
       <div className="section-head"><h2>Your tools</h2><span className="hint">Connect only what you want</span></div>
       <div className="answer" style={{ gap: 0 }}>
-        <Tool name="Gmail and Google Calendar" what="Tasks from your inbox, replies in the same thread, and your meetings in the morning summary."
-          accounts={conn("google").map((c) => c.account_ref)}
+        <Tool name="Gmail and Google Calendar" what="Tasks from your inbox, replies in the same thread, and your meetings in the morning summary. You can add more than one account."
+          accounts={conn("google").map((c) => c.account_ref)} broken={conn("google").map((c) => c.status === "reconnect")}
+          reconnect="/api/auth/google/start?account=" addAnother="/api/auth/google/start?another=1"
           connect={<a className="btn primary" href="/api/auth/google/start?connect=1">Connect</a>}
           onDisconnect={(ref) => disconnect("google", ref, "Gmail")} />
         <Tool name="Slack" what="Your DMs, group DMs and messages that mention you. Replies go in the same channel and thread, as you."
           accounts={conn("slack").map((c) => c.account_ref)} labels={conn("slack").map((c) => c.team_name ?? c.account_ref)}
+          broken={conn("slack").map((c) => c.status === "reconnect")} reconnect="/api/auth/slack/start"
           connect={<a className="btn primary" href="/api/auth/slack/start">Connect</a>}
           onDisconnect={(ref) => disconnect("slack", ref, "Slack")} />
         <WhatsAppLink say={say} />
@@ -77,8 +79,9 @@ export function Apps({ data, say, onChanged, firstRun, isAdmin }: { data: Data; 
   );
 }
 
-function Tool({ name, what, accounts, labels, connect, onDisconnect }: {
-  name: string; what: string; accounts: string[]; labels?: string[]; connect: React.ReactNode; onDisconnect: (ref: string) => void;
+function Tool({ name, what, accounts, labels, broken, reconnect, addAnother, connect, onDisconnect }: {
+  name: string; what: string; accounts: string[]; labels?: string[]; broken?: boolean[]; reconnect?: string; addAnother?: string;
+  connect: React.ReactNode; onDisconnect: (ref: string) => void;
 }) {
   return (
     <div className="conn" style={{ alignItems: "flex-start" }}>
@@ -87,10 +90,15 @@ function Tool({ name, what, accounts, labels, connect, onDisconnect }: {
         <div className="status-off" style={{ lineHeight: 1.45 }}>{what}</div>
         {accounts.map((a, i) => (
           <div key={a} className="row" style={{ marginTop: 6, gap: 8 }}>
-            <span className="status-ok">Connected</span><span style={{ fontSize: 13 }}>{labels?.[i] ?? a}</span>
+            {broken?.[i]
+              ? <span className="status-warn">Needs reconnecting</span>
+              : <span className="status-ok">Connected</span>}
+            <span style={{ fontSize: 13, overflowWrap: "anywhere" }}>{labels?.[i] ?? a}</span>
+            {broken?.[i] && reconnect && <a className="btn primary small" href={reconnect.endsWith("=") ? reconnect + encodeURIComponent(a) : reconnect}>Reconnect</a>}
             <button className="btn ghosty small" onClick={() => onDisconnect(a)}>Disconnect</button>
           </div>
         ))}
+        {accounts.length > 0 && addAnother && <a className="btn ghosty small" style={{ marginTop: 6 }} href={addAnother}>Add another account</a>}
       </div>
       {accounts.length === 0 && connect}
     </div>

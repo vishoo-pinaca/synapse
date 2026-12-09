@@ -1,3 +1,4 @@
+import { readJson } from "../../../../lib/api";
 import { pool } from "@ftm/db";
 import { hashPassword, passwordProblem, peekAuthToken, useAuthToken } from "@ftm/integrations";
 import { ensureOwnWorkspace, signedInResponse } from "../../../../lib/auth";
@@ -10,7 +11,7 @@ export async function GET(req: Request) {
 
 // Choose a new password. Signs out every other session.
 export async function POST(req: Request) {
-  const b = await req.json().catch(() => ({}));
+  const b = await readJson(req).catch(() => ({}));
   const t = await peekAuthToken(b.token, "reset");
   if (!t || !t.user_id) return Response.json({ error: "This link has expired or was already used" }, { status: 410 });
   const problem = passwordProblem(b.password, t.email);

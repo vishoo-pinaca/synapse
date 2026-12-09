@@ -183,6 +183,12 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
       <main className={`main ${tab === "board" ? "" : "narrow"}`}>
         {!data && <div className="empty-state">Loading your tasks…</div>}
 
+        {data && tab !== "apps" && data.connections.some((c) => c.status === "reconnect") && (
+          <div className="notice" role="status" data-testid="reconnect-notice">
+            <span>{data.connections.filter((c) => c.status === "reconnect").map((c) => (c.provider === "google" ? "Gmail" : c.provider === "slack" ? "Slack" : "WhatsApp bot")).join(" and ")} stopped working. Nothing new comes in from it until you reconnect.</span>
+            <button className="btn small" onClick={() => setTab("apps")}>Fix in Apps</button>
+          </div>
+        )}
         {data && tab === "today" && (
           <>
             <CaptureBar onAdded={() => { say("Got it. Adding in a few seconds…"); setTimeout(load, 4000); }} onError={say} />

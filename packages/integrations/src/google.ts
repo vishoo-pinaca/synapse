@@ -1,4 +1,5 @@
 // Google sign-in (OAuth 2.0) and Gmail reading, over Google's REST APIs directly.
+import { ReconnectNeeded } from "./errors.js";
 import { required } from "@ftm/db";
 
 export const GOOGLE_SCOPES = [
@@ -29,7 +30,7 @@ export function googleAuthUrl(state: string, mode: "signin" | "connect" = "conne
     response_type: "code",
     scope: (mode === "signin" ? SIGNIN_SCOPES : GOOGLE_SCOPES).join(" "),
     access_type: mode === "signin" ? "online" : "offline",
-    prompt: mode === "signin" ? "select_account" : "consent", // consent: always return a refresh token
+    prompt: mode === "signin" ? "select_account" : "select_account consent", // consent: always return a refresh token
     state,
     ...(loginHint ? { login_hint: loginHint } : {}),
   });
@@ -56,7 +57,12 @@ async function tokenRequest(body: Record<string, string>): Promise<TokenResponse
       ...body,
     }),
   });
-  if (!res.ok) throw new Error(`Google token request failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    const text = await res.text();
+    // invalid_grant: the person revoked access, changed password, or the token aged out.
+    if (res.status === 400 && /invalid_grant/.test(text) && body.grant_type === "refresh_token") throw new ReconnectNeeded("google");
+    throw new Error(`Google token request failed: ${res.status} ${text}`);
+  }
   return res.json() as Promise<TokenResponse>;
 }
 
@@ -90,6 +96,7 @@ export class GoogleApiError extends Error {
 
 export async function googleGet<T>(accessToken: string, url: string): Promise<T> {
   const res = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` } });
+  if (res.status === 401) throw new ReconnectNeeded("google");
   if (!res.ok) throw new GoogleApiError(res.status, `GET ${url.split("?")[0]} failed: ${res.status} ${await res.text()}`);
   return res.json() as Promise<T>;
 }

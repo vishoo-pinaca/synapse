@@ -1,6 +1,6 @@
 import { Queue, Worker } from "bullmq";
-import { listWorkspaces } from "@ftm/db";
-import { connection, pruneAttempts, type InboundJob, type SlackEventJob, type WhatsAppJob } from "@ftm/integrations";
+import { listWorkspaces, withWorkspace } from "@ftm/db";
+import { connection, inboundQueue, pruneAttempts, type InboundJob, type SlackEventJob, type WhatsAppJob } from "@ftm/integrations";
 import { processRawMessage } from "./pipeline.js";
 import { pollAllGmail } from "./gmail.js";
 import { handleSlackEvent } from "./slack.js";
@@ -27,12 +27,14 @@ const scheduler = new Queue("scheduler", { connection });
 await scheduler.upsertJobScheduler("tick", { pattern: "* * * * *" }, { name: "tick" });
 await scheduler.upsertJobScheduler("gmail-poll", { every: 120_000 }, { name: "gmail-poll" });
 await scheduler.upsertJobScheduler("cleanup", { pattern: "17 * * * *" }, { name: "cleanup" });
+await scheduler.upsertJobScheduler("requeue", { pattern: "*/15 * * * *" }, { name: "requeue" });
 
 new Worker(
   "scheduler",
   async (job) => {
     if (job.name === "gmail-poll") return pollAllGmail();
     if (job.name === "cleanup") return pruneAttempts();
+    if (job.name === "requeue") return requeueStuck();
     const now = new Date();
     for (const ws of await listWorkspaces()) {
       const parts = new Intl.DateTimeFormat("en-GB", { timeZone: ws.timezone, hour: "numeric", minute: "numeric", hourCycle: "h23" })
@@ -47,5 +49,23 @@ new Worker(
   },
   { connection },
 ).on("failed", log("scheduler"));
+
+/**
+ * Messages whose retries ran out (Claude down for a while, key out of credit) stay
+ * pending. Every 15 minutes, try them again for up to 3 days, so nothing is lost.
+ */
+async function requeueStuck(): Promise<void> {
+  const slot = Math.floor(Date.now() / 900_000);
+  for (const ws of await listWorkspaces()) {
+    const ids = await withWorkspace(ws.id, async (db) =>
+      (await db.query(
+        `SELECT id FROM raw_messages WHERE status = 'pending' AND created_at < now() - interval '10 minutes'
+           AND created_at > now() - interval '3 days' ORDER BY created_at LIMIT 200`,
+      )).rows.map((r) => r.id as string),
+    );
+    for (const id of ids) await inboundQueue().add("retry", { workspaceId: ws.id, rawMessageId: id }, { jobId: `${id}-r${slot}` });
+    if (ids.length) console.log(`requeued ${ids.length} waiting messages for workspace ${ws.id}`);
+  }
+}
 
 console.log("worker started");

@@ -1,5 +1,5 @@
 import QRCode from "qrcode";
-import { authed, bad } from "../../../../lib/api";
+import { authed, bad, readJson } from "../../../../lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export async function GET() {
 
 // { action: "link" | "unlink" } | { include_direct: boolean } | { jid, watched }
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await readJson(req);
   return authed(async (db, s) => {
     const upsert = (col: string, v: unknown) =>
       db.query(

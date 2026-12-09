@@ -1,5 +1,5 @@
 import { normalisePhone } from "@ftm/integrations";
-import { authed, bad } from "../../../lib/api";
+import { authed, bad, readJson } from "../../../lib/api";
 
 const clean = (b: any) => ({
   name: typeof b.name === "string" ? b.name.trim().slice(0, 80) : undefined,
@@ -11,7 +11,7 @@ const clean = (b: any) => ({
 
 // Add someone you work with (or family, for personal tasks).
 export async function POST(req: Request) {
-  const p = clean(await req.json());
+  const p = clean(await readJson(req));
   if (!p.name) return bad("Name is required");
   if (p.email && !/^[^\s@]+@[^\s@]+$/.test(p.email)) return bad("That email does not look right");
   return authed(async (db, s) => {
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
 
 // Edit a person. You cannot edit or remove yourself here.
 export async function PATCH(req: Request) {
-  const b = await req.json();
+  const b = await readJson(req);
   const p = clean(b);
   if (typeof b.id !== "string") return bad("id is required");
   if (p.email && !/^[^\s@]+@[^\s@]+$/.test(p.email)) return bad("That email does not look right");

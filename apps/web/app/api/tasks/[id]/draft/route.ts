@@ -1,10 +1,11 @@
 import { draftReply } from "@ftm/ai";
-import { authed } from "../../../../../lib/api";
+import { authed, readJson } from "../../../../../lib/api";
 
 // Claude drafts a reply; nothing is sent until the user presses Send.
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const { instruction } = await req.json().catch(() => ({}));
+  const b = await readJson(req);
+  const instruction = typeof b.instruction === "string" ? b.instruction.slice(0, 1000) : null;
   return authed(async (db) => {
     const { rows } = await db.query(
       `SELECT t.title, r.source, r.sender, r.sender_name, r.subject, r.body, r.received_at,

@@ -1,3 +1,4 @@
+import { readJson } from "../../../../lib/api";
 import { pool } from "@ftm/db";
 import { createAuthToken, normaliseEmail, recordAttempt, sendSystemEmail, tooManyAttempts, validEmail } from "@ftm/integrations";
 import { clientIp, publicUrl } from "../../../../lib/auth";
@@ -7,7 +8,7 @@ const SAME = { ok: true, message: "If that email has an account, a reset link is
 // Self-service password reset. Always the same answer, so it cannot be used
 // to find out who has an account.
 export async function POST(req: Request) {
-  const b = await req.json().catch(() => ({}));
+  const b = await readJson(req).catch(() => ({}));
   const email = normaliseEmail(b.email);
   const ip = await clientIp();
   if ((await tooManyAttempts(`forgot:${email}`, 3, 60, true)) || (await tooManyAttempts(`forgot-ip:${ip}`, 10, 60, true))) {

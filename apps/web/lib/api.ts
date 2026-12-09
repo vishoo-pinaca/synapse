@@ -1,5 +1,35 @@
+import { randomUUID } from "node:crypto";
 import { withWorkspace, type Db } from "@ftm/db";
 import { getSession, type Session } from "./session";
+
+/** Request body as an object; a missing or broken body becomes {} so checks answer 400, not 500. */
+export async function readJson(req: Request): Promise<any> {
+  try {
+    const v = await req.json();
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Turns an unexpected error into a safe answer. Database details never reach the
+ * browser; the log line carries a short reference the person can quote.
+ */
+export function failure(err: unknown): Response {
+  // Messages written for people (e.g. "Slack needs reconnecting") pass through as they are.
+  if (err instanceof Error && err.name === "UserError") {
+    return Response.json({ error: err.message }, { status: (err as { status?: number }).status ?? 400 });
+  }
+  const code = (err as { code?: string })?.code;
+  if (code === "22P02" || code === "22007" || code === "22008") return Response.json({ error: "Not found" }, { status: 404 }); // malformed id or date
+  if (code === "23505") return Response.json({ error: "That already exists" }, { status: 409 });
+  if (code === "23503") return Response.json({ error: "That refers to something that no longer exists" }, { status: 409 });
+  if (code === "22001") return Response.json({ error: "That text is too long" }, { status: 400 });
+  const ref = randomUUID().slice(0, 8);
+  console.error(`[error ${ref}]`, err);
+  return Response.json({ error: `Something went wrong (reference ${ref}). Please try again.` }, { status: 500 });
+}
 
 /** Runs a handler for a signed-in user inside their workspace, or answers 401. */
 export async function authed(fn: (db: Db, s: Session) => Promise<Response>): Promise<Response> {
@@ -8,8 +38,7 @@ export async function authed(fn: (db: Db, s: Session) => Promise<Response>): Pro
   try {
     return await withWorkspace(s.workspaceId, (db) => fn(db, s));
   } catch (err) {
-    console.error(err);
-    return Response.json({ error: err instanceof Error ? err.message : "Something went wrong" }, { status: 500 });
+    return failure(err);
   }
 }
 
