@@ -71,16 +71,17 @@ export interface RawMessageInput {
   body: string;
   permalink?: string | null;
   receivedAt: Date;
+  replyMeta?: Record<string, unknown>;
 }
 
 /** Stores a message once. Returns its id, or null if it was already stored (webhook retries, overlaps). */
 export async function insertRawMessage(db: Db, workspaceId: string, m: RawMessageInput): Promise<string | null> {
   const { rows } = await db.query(
-    `INSERT INTO raw_messages (workspace_id, source, external_id, thread_ref, sender, sender_name, subject, body, permalink, received_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `INSERT INTO raw_messages (workspace_id, source, external_id, thread_ref, sender, sender_name, subject, body, permalink, received_at, reply_meta)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      ON CONFLICT (workspace_id, source, external_id) DO NOTHING RETURNING id`,
     [workspaceId, m.source, m.externalId, m.threadRef ?? null, m.sender ?? null, m.senderName ?? null, m.subject ?? null,
-      m.body, m.permalink ?? null, m.receivedAt],
+      m.body, m.permalink ?? null, m.receivedAt, m.replyMeta ?? {}],
   );
   return rows[0]?.id ?? null;
 }

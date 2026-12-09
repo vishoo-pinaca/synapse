@@ -103,7 +103,8 @@ export const ExtractedTask = z.object({
   waiting_on: z.string().nullable().describe("Name of someone the founder is waiting on for this, or null"),
   due: z.string().nullable().describe("ISO 8601 date or datetime in the workspace time zone, or null if none was stated or implied"),
   priority: z.enum(["urgent", "high", "medium", "low"]),
-  tags: z.array(z.string()).describe("1 to 3 short lowercase tags such as 'fundraising', 'hiring', 'product'"),
+  area: z.enum(["work", "personal"]).describe("personal for family, friends, health, home and errands; work otherwise"),
+  tags: z.array(z.string()).describe("1 to 3 short lowercase tags such as 'fundraising', 'hiring', 'family'"),
   confidence: z.number().describe("0 to 1: how sure you are this is a real task"),
 });
 export type ExtractedTask = z.infer<typeof ExtractedTask>;
@@ -114,6 +115,7 @@ const EXTRACT_SYSTEM = `You turn a founder's incoming messages into clear tasks.
 Extract every distinct action item, including commitments the founder made ("I'll send it tomorrow") and things others owe the founder.
 Resolve relative dates ("by Friday", "EOD") against the message's received time and the workspace time zone.
 Use only names from the team list for owner and waiting_on; use 'me' for the founder. Do not invent tasks, owners or dates.
+The founder also tracks personal life here ("call Mom", "book dinner with my wife"): mark those area "personal" and owner "me". Never assign a personal task to a teammate.
 Return an empty list when the message contains no real task.`;
 
 export async function extractTasks(msg: InboundMessage, ctx: WorkspaceContext): Promise<ExtractedTask[]> {
@@ -167,4 +169,56 @@ function formatMessage(msg: InboundMessage): string {
   ]
     .filter((l) => l !== null)
     .join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// 4. Reply drafting (reply from the app on the original channel)
+// ---------------------------------------------------------------------------
+
+const Draft = z.object({ reply: z.string().describe("The reply text only, ready to send") });
+
+export async function draftReply(opts: {
+  msg: InboundMessage;
+  taskTitle: string;
+  ownerName: string;
+  instruction?: string | null;
+}): Promise<string> {
+  const style = opts.msg.source === "gmail" ? "a short, polite email reply with no subject line or signature" : "a short chat reply, one to three sentences";
+  const out = await structured({
+    model: MODEL_MAIN,
+    system: `You draft replies for ${opts.ownerName}, a startup founder, in their voice: direct, warm, brief. Write ${style}. Never promise dates or facts that are not in the message or the instruction.`,
+    user: `Task: ${opts.taskTitle}\nInstruction from the founder: ${opts.instruction?.trim() || "acknowledge and confirm next step"}\n\n${formatMessage(opts.msg)}`,
+    schema: Draft,
+    maxTokens: 1500,
+    effort: EFFORT_MAIN,
+  });
+  return out.reply.trim();
+}
+
+// ---------------------------------------------------------------------------
+// 5. Questions in plain English (feature 22), answered from the task list only
+// ---------------------------------------------------------------------------
+
+const Answer = z.object({
+  answer: z.string().describe("Direct answer in one to three sentences"),
+  task_ids: z.array(z.string()).describe("ids of the tasks the answer is about, most relevant first"),
+});
+export type Answer = z.infer<typeof Answer>;
+
+export async function answerQuestion(
+  question: string,
+  ctx: { ownerName: string; timezone: string; now: Date },
+  tasks: { id: string; title: string; status: string; owner: string | null; waiting_on: string | null; due: string | null; area: string; priority: string; source: string }[],
+): Promise<Answer> {
+  const list = tasks.map((t) => JSON.stringify(t)).join("\n");
+  const out = await structured({
+    model: MODEL_MAIN,
+    system: `You answer ${ctx.ownerName}'s questions about their task list. Use only the tasks given; if they do not answer the question, say so. Today is ${ctx.now.toISOString()} (time zone ${ctx.timezone}).`,
+    user: `Tasks (one JSON object per line):\n${list || "(none)"}\n\nQuestion: ${question}`,
+    schema: Answer,
+    maxTokens: 2000,
+    effort: EFFORT_MAIN,
+  });
+  const ids = new Set(tasks.map((t) => t.id));
+  return { answer: out.answer, task_ids: out.task_ids.filter((id) => ids.has(id)) };
 }

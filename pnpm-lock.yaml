@@ -10,6 +10,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@ftm/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@ftm/db':
         specifier: workspace:*
         version: link:../../packages/db

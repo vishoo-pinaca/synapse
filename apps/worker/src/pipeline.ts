@@ -1,5 +1,6 @@
 import { extractTasks, filterMessage, findDuplicate, ModelRefusalError, type InboundMessage, type WorkspaceContext } from "@ftm/ai";
 import { withWorkspace, type Db } from "@ftm/db";
+import { getConnection, sendWhatsAppText, type WhatsAppCredentials } from "@ftm/integrations";
 
 /** Tasks the model is less sure about wait in the Suggested inbox for one-tap review. */
 const AUTO_ACCEPT_CONFIDENCE = 0.75;
@@ -13,7 +14,7 @@ const DUPLICATE_SIMILARITY = 0.35;
 export async function processRawMessage(workspaceId: string, rawMessageId: string): Promise<void> {
   const loaded = await withWorkspace(workspaceId, async (db) => {
     const { rows } = await db.query(
-      `SELECT id, source, sender, sender_name, subject, body, permalink, received_at
+      `SELECT id, source, sender, sender_name, subject, body, permalink, received_at, reply_meta
          FROM raw_messages WHERE id = $1 AND status = 'pending'`,
       [rawMessageId],
     );
@@ -32,8 +33,9 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
   };
 
   try {
-    // Quick captures are always intentional, so they skip the noise filter.
-    if (msg.source !== "capture") {
+    // Quick captures (in the app, or the founder messaging the bot) are intentional: skip the noise filter.
+    const isCapture = msg.source === "capture" || row.reply_meta?.capture === true;
+    if (!isCapture) {
       const verdict = await filterMessage(msg, ctx.ai);
       if (!verdict.actionable) {
         await withWorkspace(workspaceId, (db) =>
@@ -47,9 +49,11 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
     }
 
     const extracted = await extractTasks(msg, ctx.ai);
+    const added: string[] = [];
 
     for (const t of extracted) {
-      const ownerId = resolvePerson(ctx, t.owner);
+      // Personal tasks always belong to the founder.
+      const ownerId = t.area === "personal" ? ctx.meId : resolvePerson(ctx, t.owner);
       const waitingOnId = resolvePerson(ctx, t.waiting_on);
 
       // Duplicate detection: cheap trigram search, then a model check on the closest few.
@@ -84,14 +88,15 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
           t.confidence < AUTO_ACCEPT_CONFIDENCE || (ownerId !== null && ownerId !== ctx.meId && !ctx.autoAssign);
         const { rows } = await db.query(
           `INSERT INTO tasks (workspace_id, title, details, owner_id, waiting_on_id, source, source_link,
-                              due_at, priority, status, tags, confidence)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+                              due_at, priority, status, tags, confidence, area)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
           [
             workspaceId, t.title, t.details, ownerId ?? ctx.meId, waitingOnId, msg.source, row.permalink,
-            parseDue(t.due, ctx.ai.timezone), t.priority, needsReview ? "suggested" : "todo", t.tags, t.confidence,
+            parseDue(t.due, ctx.ai.timezone), t.priority, needsReview ? "suggested" : "todo", t.tags, t.confidence, t.area,
           ],
         );
         const taskId = rows[0].id;
+        added.push(needsReview ? `${t.title} (waiting for your OK)` : t.title);
         await db.query(`INSERT INTO task_sources (task_id, raw_message_id, workspace_id) VALUES ($1, $2, $3)`, [
           taskId, rawMessageId, workspaceId,
         ]);
@@ -104,6 +109,7 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
     await withWorkspace(workspaceId, (db) =>
       db.query(`UPDATE raw_messages SET status = 'processed' WHERE id = $1`, [rawMessageId]),
     );
+    if (isCapture && msg.source === "whatsapp") await confirmOnWhatsApp(workspaceId, row.reply_meta, added);
   } catch (err) {
     if (err instanceof ModelRefusalError) {
       await withWorkspace(workspaceId, (db) =>
@@ -169,4 +175,11 @@ function tzOffsetMs(utcMs: number, timeZone: string): number {
   );
   const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
   return asUtc - utcMs;
+}
+
+async function confirmOnWhatsApp(workspaceId: string, meta: any, added: string[]): Promise<void> {
+  const conn = await withWorkspace(workspaceId, (db) => getConnection<WhatsAppCredentials>(db, "whatsapp", meta.phone_number_id));
+  if (!conn) return;
+  const text = added.length ? `Added:\n${added.map((t) => `• ${t}`).join("\n")}` : "I didn't find a task in that. Try something like: call Mom at 7 pm.";
+  await sendWhatsAppText(conn.credentials, meta.from, text, meta.message_id);
 }

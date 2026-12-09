@@ -29,6 +29,7 @@ export async function handleSlackEvent(job: SlackEventJob): Promise<void> {
       body: e.text!,
       permalink,
       receivedAt: new Date(Number(e.ts) * 1000),
+      replyMeta: { team_id: job.teamId, channel: e.channel, thread_ts: e.thread_ts ?? e.ts },
     }),
   );
   if (rawId) await inboundQueue().add("slack", { workspaceId: job.workspaceId, rawMessageId: rawId }, { jobId: rawId });

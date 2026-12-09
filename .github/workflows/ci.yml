@@ -39,6 +39,11 @@ jobs:
       GOOGLE_CLIENT_SECRET: y
       SLACK_CLIENT_ID: a
       SLACK_CLIENT_SECRET: b
+      WHATSAPP_APP_SECRET: ci-wa-secret
+      WHATSAPP_VERIFY_TOKEN: ci-wa-verify
+      # Outside services are faked on port 4011 so nothing real is ever contacted.
+      WHATSAPP_GRAPH_URL: http://localhost:4011
+      SLACK_API_URL: http://localhost:4011/slack
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

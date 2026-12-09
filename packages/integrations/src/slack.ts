@@ -6,7 +6,7 @@ import { safeEqual } from "./crypto.js";
 export const SLACK_BOT_SCOPES = [
   "app_mentions:read", "channels:history", "groups:history", "im:history", "im:write", "chat:write", "users:read", "users:read.email",
 ];
-export const SLACK_USER_SCOPES = ["channels:history", "groups:history", "im:history", "mpim:history"];
+export const SLACK_USER_SCOPES = ["channels:history", "groups:history", "im:history", "mpim:history", "chat:write"];
 
 export interface SlackCredentials {
   bot_token: string;
@@ -88,8 +88,11 @@ export function isIngestible(e: SlackMessageEvent): boolean {
 }
 
 export async function slackApi<T>(token: string, method: string, params: Record<string, string>): Promise<T> {
-  const res = await fetch(`https://slack.com/api/${method}?${new URLSearchParams(params)}`, {
-    headers: { authorization: `Bearer ${token}` },
+  // POST form-encoded: works for every Web API method, reads and writes alike.
+  const res = await fetch(`${process.env.SLACK_API_URL ?? "https://slack.com/api"}/${method}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(Object.entries(params).filter(([, v]) => v != null)),
   });
   const data = (await res.json()) as { ok: boolean; error?: string } & T;
   if (!data.ok) throw new Error(`Slack ${method} failed: ${data.error}`);

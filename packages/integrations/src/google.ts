@@ -103,6 +103,8 @@ export interface GmailMessage {
   body: string;
   receivedAt: Date;
   permalink: string;
+  messageIdHeader: string | null;
+  references: string | null;
 }
 
 export async function gmailCurrentHistoryId(token: string): Promise<string> {
@@ -160,6 +162,8 @@ export async function gmailGetMessage(token: string, id: string): Promise<GmailM
     body: extractText(m.payload),
     receivedAt: new Date(Number(m.internalDate)),
     permalink: `https://mail.google.com/mail/u/0/#all/${m.threadId}`,
+    messageIdHeader: header("message-id"),
+    references: header("references"),
   };
 }
 

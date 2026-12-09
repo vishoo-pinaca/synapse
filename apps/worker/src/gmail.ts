@@ -59,6 +59,7 @@ async function pollGmail(workspaceId: string, account: string): Promise<void> {
         body: msg.body || "(no text)",
         permalink: msg.permalink,
         receivedAt: msg.receivedAt,
+        replyMeta: { account, thread_id: msg.threadId, message_id: msg.messageIdHeader, references: msg.references, to: msg.from, subject: msg.subject },
       }),
     );
     if (rawId) await inboundQueue().add("gmail", { workspaceId, rawMessageId: rawId }, { jobId: rawId });

@@ -1,6 +1,6 @@
 # Paste into api.slack.com/apps -> Create New App -> From a manifest.
 # Bot scopes let the app post alerts and read channels it is added to.
-# User scopes let it read the founder's own DMs and group DMs (with their consent at install).
+# User scopes let it read the founder's own DMs and group DMs, and reply as the founder (with their consent at install).
 display_information:
   name: Task Manager
   description: Pulls tasks out of Slack into your master task list
@@ -27,6 +27,7 @@ oauth_config:
       - groups:history
       - im:history
       - mpim:history
+      - chat:write
 settings:
   event_subscriptions:
     request_url: https://tasks.pinaca.org/api/slack/events

@@ -1,9 +1,10 @@
 import { Queue, Worker } from "bullmq";
 import { listWorkspaces } from "@ftm/db";
-import { connection, type InboundJob, type SlackEventJob } from "@ftm/integrations";
+import { connection, type InboundJob, type SlackEventJob, type WhatsAppJob } from "@ftm/integrations";
 import { processRawMessage } from "./pipeline.js";
 import { pollAllGmail } from "./gmail.js";
 import { handleSlackEvent } from "./slack.js";
+import { handleWhatsApp } from "./whatsapp.js";
 
 const log = (name: string) => (job: { id?: string } | undefined, err: Error) =>
   console.error(`${name} job ${job?.id ?? "?"} failed:`, err.message);
@@ -17,6 +18,9 @@ new Worker<InboundJob>("inbound", (job) => processRawMessage(job.data.workspaceI
 // Slack events arrive from the web app's webhook and are handled here, off the 3-second clock.
 new Worker<SlackEventJob>("slack-events", (job) => handleSlackEvent(job.data), { connection, concurrency: 5 })
   .on("failed", log("slack-events"));
+
+new Worker<WhatsAppJob>("whatsapp-events", (job) => handleWhatsApp(job.data), { connection, concurrency: 5 })
+  .on("failed", log("whatsapp-events"));
 
 // Schedules.
 const scheduler = new Queue("scheduler", { connection });
