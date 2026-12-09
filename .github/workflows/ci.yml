@@ -119,6 +119,10 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.local.yml logs worker | grep -q "worker started"
       - name: WhatsApp bridge is running
         run: docker compose -f docker-compose.yml -f docker-compose.local.yml logs wa-bridge | grep -q "whatsapp bridge started"
+      - name: Health shows worker and bridge alive
+        run: |
+          for i in $(seq 1 30); do curl -fsS http://localhost:3000/api/health | tee /dev/stderr | grep -q '"worker":"ok".*"wa_bridge":"ok"' && exit 0; sleep 3; done
+          exit 1
       - name: Admin command prints an invite link
         run: |
           docker compose -f docker-compose.yml -f docker-compose.local.yml run --rm migrate node dist/admin.js invite admin@example.com --admin | grep -q "http://localhost:3000/invite#"

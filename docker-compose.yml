@@ -32,6 +32,11 @@ services:
   web:
     build: { context: ., target: web }
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health | grep -q '\"ok\":true'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     env_file: .env
     environment:
       DATABASE_URL: postgres://ftm_app:${APP_DB_PASSWORD}@postgres:5432/ftm

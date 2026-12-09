@@ -32,6 +32,12 @@ await saveConnection(wsB, "slack", "T123:UB", { bot_token: "xoxb-fake", bot_user
 
 for (let i = 0; i < 60; i++) { try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch {} await sleep(1000); }
 assert.equal((await fetch(`${BASE}/api/health`)).status, 200, "health");
+assert.equal((await waitForHealth()).worker, "ok", "worker checked in");
+
+async function waitForHealth() {
+  for (let i = 0; i < 30; i++) { const h = await (await fetch(`${BASE}/api/health`)).json(); if (h.worker === "ok") return h; await sleep(1000); }
+  return (await fetch(`${BASE}/api/health`)).json();
+}
 
 const post = async (obj, secret = process.env.SLACK_SIGNING_SECRET) => {
   const body = JSON.stringify(obj); const ts = String(Math.floor(Date.now() / 1000));

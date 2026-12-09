@@ -6,7 +6,7 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState, type WASocket } from "baileys";
 import pino from "pino";
-import { listWorkspaces, withWorkspace } from "@ftm/db";
+import { heartbeat, listWorkspaces, withWorkspace } from "@ftm/db";
 import { chatKind, phoneOf, type ReadRules } from "./filter.js";
 import { ingestMessages } from "./ingest.js";
 
@@ -147,7 +147,12 @@ async function stop(ws: string) {
 }
 
 /** Every few seconds: start or stop links as users ask, and pick up group choices. */
+let lastBeat = 0;
 async function tick() {
+  if (Date.now() - lastBeat > 30_000) {
+    lastBeat = Date.now();
+    await heartbeat("wa-bridge", { linked: [...sessions.values()].length }).catch((e) => logger.error({ err: e }, "heartbeat failed"));
+  }
   for (const { id: ws } of await listWorkspaces()) {
     const { wanted, rules } = await loadRules(ws);
     const s = sessions.get(ws);

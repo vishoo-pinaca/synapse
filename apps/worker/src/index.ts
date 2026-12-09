@@ -1,5 +1,5 @@
 import { Queue, Worker } from "bullmq";
-import { listWorkspaces, withWorkspace } from "@ftm/db";
+import { heartbeat, listWorkspaces, withWorkspace } from "@ftm/db";
 import { connection, inboundQueue, pruneAttempts, type InboundJob, type SlackEventJob, type WhatsAppJob } from "@ftm/integrations";
 import { processRawMessage } from "./pipeline.js";
 import { pollAllGmail } from "./gmail.js";
@@ -35,6 +35,7 @@ new Worker(
     if (job.name === "gmail-poll") return pollAllGmail();
     if (job.name === "cleanup") return pruneAttempts();
     if (job.name === "requeue") return requeueStuck();
+    await heartbeat("worker").catch((e) => console.error("heartbeat failed:", e.message));
     const now = new Date();
     for (const ws of await listWorkspaces()) {
       const parts = new Intl.DateTimeFormat("en-GB", { timeZone: ws.timezone, hour: "numeric", minute: "numeric", hourCycle: "h23" })
@@ -68,4 +69,5 @@ async function requeueStuck(): Promise<void> {
   }
 }
 
+await heartbeat("worker", { started: new Date().toISOString() });
 console.log("worker started");

@@ -80,3 +80,11 @@ export async function withAssignee<T>(email: string, fn: (db: Db) => Promise<T>)
     client.release();
   }
 }
+
+/** Records that a background service is alive (shown by /api/health). */
+export async function heartbeat(service: string, info: Record<string, unknown> = {}): Promise<void> {
+  await pool().query(
+    `INSERT INTO heartbeats (service, at, info) VALUES ($1, now(), $2) ON CONFLICT (service) DO UPDATE SET at = now(), info = $2`,
+    [service, info],
+  );
+}
