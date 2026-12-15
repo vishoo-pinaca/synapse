@@ -29,9 +29,9 @@ export function Apps({ data, say, onChanged, firstRun, isAdmin }: { data: Data; 
   return (
     <>
       {firstRun && (
-        <div className="answer" style={{ marginTop: 8, background: "#E6EBFC", borderColor: "#C9D3F7" }}>
+        <div className="answer" style={{ marginTop: 8, background: "var(--accent-soft)" }}>
           <strong style={{ fontSize: 16 }}>Welcome. Pick the tools you use.</strong>
-          <div style={{ fontSize: 14, color: "#3D414A", lineHeight: 1.5 }}>
+          <div style={{ fontSize: 14, color: "var(--ink-2)", lineHeight: 1.5 }}>
             Everything is optional, and you can change it any time here. Your space is private: nobody else, including other founders or your manager, can see your messages or tasks. People you assign work to see only that task.
           </div>
         </div>
@@ -120,7 +120,7 @@ function People({ people, say, onChanged }: { people: Person[]; say: (s: string)
     <>
       <div className="section-head"><h2>People you work with</h2><span className="hint">{others.length}</span></div>
       <div className="answer" style={{ gap: 0 }}>
-        <div style={{ fontSize: 13, color: "#5B606B", lineHeight: 1.5, paddingBottom: 8 }}>
+        <div style={{ fontSize: 13, color: "var(--muted)", lineHeight: 1.5, paddingBottom: 8 }}>
           Add their work email so they can sign in and see the tasks you give them, and only those. Muted people get no messages from the app.
         </div>
         {others.map((p) => (
@@ -135,7 +135,7 @@ function People({ people, say, onChanged }: { people: Person[]; say: (s: string)
             </label>
           </div>
         ))}
-        <form onSubmit={add} className="grid2" style={{ paddingTop: 12, borderTop: "1px solid #EFEFEA" }}>
+        <form onSubmit={add} className="grid2" style={{ paddingTop: 12, borderTop: "1px solid var(--line-soft)" }}>
           <label className="field">Name<input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <label className="field">Work email<input className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
           <label className="field">WhatsApp (optional)<input className="input" inputMode="tel" value={form.whatsapp_number} onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })} /></label>

@@ -56,7 +56,7 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
           <div className="row" style={{ gap: 6 }}>
             <span className="pill src">{originLabel(t)}</span>
             {t.area === "personal" && <span className="pill personal">Personal</span>}
-            {t.from_name && <span style={{ fontSize: 13, color: "#5B606B" }}>from {t.from_name}</span>}
+            {t.from_name && <span style={{ fontSize: 13, color: "var(--muted)" }}>from {t.from_name}</span>}
           </div>
           <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
         </div>
@@ -101,9 +101,9 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
             <button aria-pressed={t.area === "work"} onClick={() => onPatch({ area: "work" })}>Work</button>
             <button aria-pressed={t.area === "personal"} onClick={() => onPatch({ area: "personal" })}>Personal</button>
           </div>
-          {people.find((p) => p.id === t.owner_id)?.muted && <div style={{ fontSize: 12, color: "#5B606B" }}>{t.owner_name} won&apos;t be notified while you are testing.</div>}
+          {people.find((p) => p.id === t.owner_id)?.muted && <div style={{ fontSize: 12, color: "var(--muted)" }}>{t.owner_name} won&apos;t be notified while you are testing.</div>}
 
-          {t.details && <div style={{ fontSize: 14, color: "#3D414A", whiteSpace: "pre-wrap" }}>{t.details}</div>}
+          {t.details && <div style={{ fontSize: 14, color: "var(--ink-2)", whiteSpace: "pre-wrap" }}>{t.details}</div>}
           {t.quote && (
             <div className="field">Original message{t.source === "gmail" && t.origin?.subject ? ` · ${t.origin.subject}` : ""}<div className="quote" style={{ maxHeight: 200, overflow: "auto" }}>{t.quote}</div></div>
           )}
@@ -130,7 +130,7 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
             <section className="field" style={{ gap: 8 }}>
               <span>Reply on {channel}{t.from_name ? ` to ${t.from_name}` : ""}</span>
               {target?.where && (
-                <div style={{ fontWeight: 400, color: "#3D414A", fontSize: 13, lineHeight: 1.5 }} data-testid="reply-target">
+                <div style={{ fontWeight: 400, color: "var(--ink-2)", fontSize: 13, lineHeight: 1.5 }} data-testid="reply-target">
                   Goes to: {target.where}
                   {target.to?.length ? <div>To: {target.to.join(", ")}</div> : null}
                   {target.cc?.length ? <div>Cc: {target.cc.join(", ")}</div> : null}
@@ -140,7 +140,7 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
                 <input className="input" style={{ flex: 1, minWidth: 0 }} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional: what to say, e.g. yes, Thursday works" />
                 <button className="btn" onClick={draft} disabled={drafting}><Icon name="sparkle" />{drafting ? "Drafting…" : "Draft"}</button>
               </div>
-              <textarea className="textarea" value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write your reply, or let Claude draft it" />
+              <textarea className="textarea" value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write your reply, or let AI draft it" />
               <div className="row" style={{ justifyContent: "flex-end" }}>
                 <button className="btn primary" disabled={sending || !reply.trim()} onClick={send}><Icon name="send" />{sending ? "Sending…" : `Send on ${channel}`}</button>
               </div>

@@ -49,13 +49,13 @@ export function WhatsAppLink({ say }: { say: (s: string) => void }) {
           : <button className="btn primary" onClick={() => act({ action: "link" })}>Link</button>}
       </div>
       {!b.wanted && (
-        <div style={{ fontSize: 13, color: "#3D414A", lineHeight: 1.5 }}>
+        <div style={{ fontSize: 13, color: "var(--ink-2)", lineHeight: 1.5 }}>
           Read-only. Links like WhatsApp Web, so tasks can come from the groups you choose. It never sends, never marks messages as read and never shows you online. Messages stay on your server.
         </div>
       )}
       {b.status === "waiting_for_scan" && b.qr_svg && (
         <div className="row" style={{ alignItems: "flex-start", gap: 16 }}>
-          <div aria-label="Pairing code" role="img" style={{ width: 200, height: 200, background: "#fff", borderRadius: 8, border: "1px solid #E3E3DE" }} dangerouslySetInnerHTML={{ __html: b.qr_svg.replace("<svg", '<svg width="100%" height="100%"') }} />
+          <div aria-label="Pairing code" role="img" style={{ width: 200, height: 200, background: "#fff", borderRadius: 14, border: "1px solid var(--line)" }} dangerouslySetInnerHTML={{ __html: b.qr_svg.replace("<svg", '<svg width="100%" height="100%"') }} />
           <ol style={{ margin: 0, paddingLeft: 18, fontSize: 14, lineHeight: 1.6, flex: "1 1 200px" }}>
             <li>Open WhatsApp on your phone</li>
             <li>Settings, then Linked devices</li>
@@ -63,7 +63,7 @@ export function WhatsAppLink({ say }: { say: (s: string) => void }) {
           </ol>
         </div>
       )}
-      {b.error && b.status !== "connected" && <div style={{ fontSize: 12, color: "#5B606B" }}>{b.error}</div>}
+      {b.error && b.status !== "connected" && <div style={{ fontSize: 12, color: "var(--muted)" }}>{b.error}</div>}
       {b.status === "connected" && (
         <>
           <label className="row" style={{ fontSize: 14, gap: 8 }}>
@@ -73,14 +73,14 @@ export function WhatsAppLink({ say }: { say: (s: string) => void }) {
           <input className="input" placeholder={`Search ${b.groups.length} groups`} value={filter} onChange={(e) => setFilter(e.target.value)} />
           <div style={{ maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column" }}>
             {shown.map((g) => (
-              <label key={g.jid} className="row" style={{ justifyContent: "space-between", padding: "8px 2px", borderTop: "1px solid #EFEFEA", fontSize: 14 }}>
+              <label key={g.jid} className="row" style={{ justifyContent: "space-between", padding: "8px 2px", borderTop: "1px solid var(--line-soft)", fontSize: 14 }}>
                 <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{g.subject ?? "Unnamed group"}</span>
                 <input type="checkbox" aria-label={`Read ${g.subject ?? "group"}`} checked={g.watched} onChange={(e) => act({ jid: g.jid, watched: e.target.checked })} />
               </label>
             ))}
             {shown.length === 0 && <div className="status-off" style={{ padding: 8 }}>No groups found yet.</div>}
           </div>
-          <div style={{ fontSize: 12, color: "#5B606B" }}>Only ticked groups are read. Everything else is ignored and never stored.</div>
+          <div style={{ fontSize: 12, color: "var(--muted)" }}>Only ticked groups are read. Everything else is ignored and never stored.</div>
         </>
       )}
     </div>

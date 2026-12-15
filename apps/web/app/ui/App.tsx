@@ -11,11 +11,11 @@ type Tab = "today" | "board" | "inbox" | "ask" | "apps";
 type Area = "all" | "work" | "personal";
 
 const COLUMNS: { status: Task["status"]; label: string; color: string }[] = [
-  { status: "suggested", label: "Suggested", color: "#B54708" },
-  { status: "todo", label: "To do", color: "#5B606B" },
-  { status: "in_progress", label: "In progress", color: "#2F4FD8" },
-  { status: "waiting", label: "Waiting", color: "#B98900" },
-  { status: "done", label: "Done", color: "#027A48" },
+  { status: "suggested", label: "Suggested", color: "#B5560E" },
+  { status: "todo", label: "To do", color: "#8A7468" },
+  { status: "in_progress", label: "In progress", color: "#FF4D1F" },
+  { status: "waiting", label: "Waiting", color: "#D69E2E" },
+  { status: "done", label: "Done", color: "#2E7D4F" },
 ];
 
 async function call(path: string, body?: unknown, method = body ? "POST" : "GET") {
@@ -156,7 +156,7 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
         <div className="top-inner">
           <div className="top-row">
             <div>
-              <div className="date"><span style={{ color: "#2F4FD8", fontWeight: 700 }}>Synapse</span> · {now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: tz })}</div>
+              <div className="date"><span className="brand">Syn<b>apse</b></span><span>{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: tz })}</span></div>
               <h1>{greet}, {firstName}</h1>
               <div className="summary">
                 {data ? `${todayAll.length} on today's list${overdue ? `, ${overdue} overdue` : ""}${suggested.length ? `, ${suggested.length} to review` : ""}` : "Loading…"}
@@ -228,10 +228,10 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
                   {assigned.map((a) => (
                     <div key={a.id} className="card" style={{ cursor: "default" }}>
                       <div className="body">
-                        <div className="title" style={a.status === "done" ? { textDecoration: "line-through", color: "#5B606B" } : undefined}>{a.title}</div>
+                        <div className={`title ${a.status === "done" ? "done" : ""}`}>{a.title}</div>
                         <div className="meta"><span>From {a.assigned_by}</span>{a.due_at && <span>· {dueLabel(a.due_at, tz)}</span>}</div>
                       </div>
-                      <select className="select" style={{ height: 34, fontSize: 13 }} aria-label={`Status of ${a.title}`} value={a.status}
+                      <select className="select" style={{ height: 34, fontSize: 13, borderRadius: 999 }} aria-label={`Status of ${a.title}`} value={a.status}
                         onChange={async (e) => {
                           const status = e.target.value as AssignedTask["status"];
                           setAssigned((xs) => xs.map((x) => (x.id === a.id ? { ...x, status } : x)));
@@ -345,7 +345,7 @@ function TaskCard({ t, tz, dnd, container, rank, compact, onOpen, onDone, onKey 
         </button>
       )}
       <div className="body">
-        <div className="title" style={t.status === "done" ? { textDecoration: "line-through", color: "#5B606B" } : undefined}>{t.title}</div>
+        <div className={`title ${t.status === "done" ? "done" : ""}`}>{t.title}</div>
         <div className="meta">
           {due && <span className={late ? "due-late" : ""}>{late ? `Overdue · ${due}` : due}</span>}
           {t.area === "personal" && <span className="pill personal">Personal</span>}
@@ -389,13 +389,11 @@ function Review({ tasks, people, tz, onOpen, onAccept, onDismiss }: {
           return (
             <article key={t.id} className="suggest">
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <button className="btn ghosty" style={{ padding: 0, height: "auto", fontSize: 16, fontWeight: 600, color: "#15171C", textAlign: "left" }} onClick={() => onOpen(t.id)}>{t.title}</button>
+                <button className="suggest-title" onClick={() => onOpen(t.id)}>{t.title}</button>
                 <span className="pill src">{originLabel(t)}</span>
               </div>
-              <div className="meta" style={{ fontSize: 12, color: "#5B606B", display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {t.from_name && <span>From {t.from_name}</span>}
-                {t.due_at && <span>· {dueLabel(t.due_at, tz)}</span>}
-                {t.owner_name && !t.owner_is_me && <span>· Claude thinks: {t.owner_name}</span>}
+              <div className="suggest-meta">
+                <span>{[t.from_name && `From ${t.from_name}`, t.due_at && dueLabel(t.due_at, tz), t.owner_name && !t.owner_is_me && `Suggested for ${t.owner_name}`].filter(Boolean).join(" · ")}</span>
                 {t.area === "personal" && <span className="pill personal">Personal</span>}
               </div>
               {t.quote && <div className="quote">{t.quote}</div>}
@@ -411,7 +409,7 @@ function Review({ tasks, people, tz, onOpen, onAccept, onDismiss }: {
                   <button className="btn primary" onClick={() => onAccept(t, picked || null)}>{person?.is_me ? "Add to my list" : `Assign to ${person?.name ?? "them"}`}</button>
                 </div>
               </div>
-              {person?.muted && <div style={{ fontSize: 12, color: "#5B606B" }}>{person.name} won&apos;t be notified while you are testing.</div>}
+              {person?.muted && <div className="note">{person.name} won&apos;t be notified while you are testing.</div>}
             </article>
           );
         })}
@@ -423,37 +421,54 @@ function Review({ tasks, people, tz, onOpen, onAccept, onDismiss }: {
 function Ask({ data, tz, onOpen, say }: { data: Data; tz: string; onOpen: (id: string) => void; say: (s: string) => void }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState<{ answer: string; task_ids: string[] } | null>(null);
+  const [turns, setTurns] = useState<{ q: string; answer: string; task_ids: string[] }[]>([]);
   const byId = new Map(data.tasks.map((t) => [t.id, t]));
 
-  async function ask(e: React.FormEvent) {
-    e.preventDefault();
-    if (!q.trim()) return;
+  async function ask(question: string) {
+    if (!question.trim() || busy) return;
     setBusy(true);
-    try { setAnswer(await call("/api/ask", { question: q })); } catch (err) { say((err as Error).message); }
+    try {
+      const a = await call("/api/ask", { question });
+      setTurns((xs) => [...xs, { q: question, ...a }]);
+      setQ("");
+    } catch (err) { say((err as Error).message); }
     setBusy(false);
   }
 
-
   return (
     <>
-      <form className="capture" onSubmit={ask} style={{ marginTop: 8 }}>
-        <Icon name="search" size={18} />
+      <div className="chat">
+        {turns.length === 0 && !busy && (
+          <>
+            <div className="bubble-ai">Ask anything about your tasks.</div>
+            <div className="chips">
+              {["What's due today?", "What's overdue?", "What am I waiting on?"].map((x) => (
+                <button key={x} className="chip" onClick={() => void ask(x)}>{x}</button>
+              ))}
+            </div>
+          </>
+        )}
+        {turns.map((t, i) => (
+          <div key={i} style={{ display: "contents" }}>
+            <div className="bubble-me">{t.q}</div>
+            <div className="bubble-ai">
+              <div>{t.answer}</div>
+              {t.task_ids.map((id) => byId.get(id)).filter(Boolean).map((x) => (
+                <button key={x!.id} className="attach" onClick={() => onOpen(x!.id)}>
+                  <span>{x!.title}</span><span className="side">{dueLabel(x!.due_at, tz) ?? x!.status} ›</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+        {busy && <div className="bubble-ai" style={{ color: "var(--muted)" }}>Thinking…</div>}
+      </div>
+      <form className="capture" onSubmit={(e) => { e.preventDefault(); void ask(q); }}>
+        <Icon name="sparkle" size={18} />
         <label className="sr-only" htmlFor="ask">Ask about your tasks</label>
         <input id="ask" value={q} onChange={(e) => setQ(e.target.value)} placeholder="What's pending with Rohit? What's due this week?" />
         <button className="btn primary small" disabled={busy || !q.trim()}>{busy ? "Thinking…" : "Ask"}</button>
       </form>
-      {answer && (
-        <div className="answer" style={{ marginTop: 12 }}>
-          <div>{answer.answer}</div>
-          {answer.task_ids.map((id) => byId.get(id)).filter(Boolean).map((t) => (
-            <button key={t!.id} className="btn" style={{ justifyContent: "space-between", height: "auto", minHeight: 40, padding: "8px 12px", textAlign: "left" }} onClick={() => onOpen(t!.id)}>
-              <span>{t!.title}</span><span style={{ color: "#5B606B", fontSize: 12 }}>{dueLabel(t!.due_at, tz) ?? t!.status}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
     </>
   );
 }

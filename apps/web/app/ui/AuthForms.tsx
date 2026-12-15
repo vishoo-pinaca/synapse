@@ -10,16 +10,26 @@ async function post(path: string, body: unknown) {
 
 function Shell({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
   return (
-    <main className="main narrow" style={{ paddingTop: "12vh", display: "flex", flexDirection: "column", gap: 16, maxWidth: 420 }}>
-      <div style={{ fontSize: 15, fontWeight: 700, color: "#2F4FD8", letterSpacing: "0.02em" }}>Synapse</div>
-      <h1 style={{ fontSize: 28 }}>{title}</h1>
-      {sub && <p style={{ margin: 0, color: "#3D414A", fontSize: 15, lineHeight: 1.5 }}>{sub}</p>}
-      {children}
-    </main>
+    <div className="auth">
+      <div className="splash" aria-hidden="true">
+        <span className="word" style={{ left: "20%", top: "30%" }}>email</span>
+        <span className="word" style={{ left: "58%", top: "37%" }}>slack</span>
+        <div className="logo">Syn<b>apse</b></div>
+        <span className="word" style={{ left: "32%", top: "62%" }}>whatsapp</span>
+        <span className="word" style={{ left: "56%", top: "69%" }}>one list</span>
+        <div className="cta"><span>→</span><span>Every ask, turned into a task</span></div>
+      </div>
+      <main className="auth-form">
+        <div className="brand" style={{ fontSize: 18 }}>Syn<b>apse</b></div>
+        <h1>{title}</h1>
+        {sub && <p className="sub">{sub}</p>}
+        {children}
+      </main>
+    </div>
   );
 }
 
-const Err = ({ text }: { text: string | null }) => (text ? <div role="alert" style={{ color: "#B42318", fontSize: 14 }}>{text}</div> : null);
+const Err = ({ text }: { text: string | null }) => (text ? <div role="alert" className="err">{text}</div> : null);
 
 export function Login() {
   const [mode, setMode] = useState<"login" | "forgot">("login");
@@ -43,13 +53,13 @@ export function Login() {
         <label className="field">Work email<input className="input" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         {mode === "login" && <label className="field">Password<input className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>}
         <Err text={err} />
-        {note && <div role="status" style={{ fontSize: 14, color: "#027A48" }}>{note}</div>}
-        <button className="btn primary" style={{ height: 46, justifyContent: "center" }} disabled={busy}>{busy ? "One moment…" : mode === "login" ? "Sign in" : "Send reset link"}</button>
+        {note && <div role="status" className="ok">{note}</div>}
+        <button className="btn primary block" disabled={busy}>{busy ? "One moment…" : mode === "login" ? "Sign in" : "Send reset link"}</button>
       </form>
       <button className="btn ghosty" style={{ alignSelf: "flex-start", padding: 0 }} onClick={() => { setMode(mode === "login" ? "forgot" : "login"); setErr(null); setNote(null); }}>
         {mode === "login" ? "Forgot your password?" : "Back to sign in"}
       </button>
-      <p style={{ fontSize: 13, color: "#5B606B", margin: 0 }}>No account? Ask your admin for an invite.</p>
+      <p className="note" style={{ margin: 0 }}>No account? Ask your admin for an invite.</p>
     </Shell>
   );
 }
@@ -100,7 +110,7 @@ function PasswordForm({ kind }: { kind: "invite" | "reset" }) {
         <label className="field">New password (at least 10 characters)<input className="input" type="password" autoComplete="new-password" required minLength={10} value={pw} onChange={(e) => setPw(e.target.value)} /></label>
         <label className="field">Type it again<input className="input" type="password" autoComplete="new-password" required value={pw2} onChange={(e) => setPw2(e.target.value)} /></label>
         <Err text={err} />
-        <button className="btn primary" style={{ height: 46, justifyContent: "center" }} disabled={busy}>{busy ? "One moment…" : kind === "invite" ? "Create my account" : "Save and sign in"}</button>
+        <button className="btn primary block" disabled={busy}>{busy ? "One moment…" : kind === "invite" ? "Create my account" : "Save and sign in"}</button>
       </form>
     </Shell>
   );

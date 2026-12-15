@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Inter, Saira } from "next/font/google";
 import "./globals.css";
 
 // Downloaded at build time and served from this app, not from Google.
-const inter = Inter({ subsets: ["latin"], display: "swap" });
+const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
+// Squared, technical face for the brand and headings.
+const saira = Saira({ subsets: ["latin"], display: "swap", variable: "--font-saira" });
 
 export const metadata: Metadata = {
   title: "Synapse",
@@ -13,11 +15,11 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Synapse", statusBarStyle: "default" },
 };
 
-export const viewport: Viewport = { themeColor: "#F6F6F3", width: "device-width", initialScale: 1, viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: "#F5EFE7", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.className}>
+    <html lang="en" className={`${inter.variable} ${saira.variable}`}>
       <body>{children}</body>
     </html>
   );

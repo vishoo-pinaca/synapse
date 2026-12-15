@@ -78,7 +78,7 @@ export function CaptureSheet({ onClose, onAdded, onError }: { onClose: () => voi
             {mic.supported ? <button type="button" className={`btn ${mic.live ? "primary" : ""}`} onClick={mic.toggle}><Icon name="mic" />{mic.live ? "Listening… tap to stop" : "Speak"}</button> : <span />}
             <button className="btn primary" disabled={busy || !text.trim()} onClick={submit}>{busy ? "Adding…" : "Add tasks"}</button>
           </div>
-          <div style={{ fontSize: 12, color: "#5B606B" }}>Claude splits it into tasks, sorts work from personal, and asks you before giving anything to someone else.</div>
+          <div style={{ fontSize: 12, color: "var(--muted)" }}>AI splits it into tasks, sorts work from personal, and asks you before giving anything to someone else.</div>
         </div>
       </div>
     </>

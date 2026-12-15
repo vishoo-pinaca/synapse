@@ -78,7 +78,7 @@ export function Accounts({ say }: { say: (s: string) => void }) {
               <button className="btn small" onClick={() => act(u, "sign_out")}>Sign out everywhere</button>
               {u.disabled ? <button className="btn small" onClick={() => act(u, "enable")}>Enable</button> : <button className="btn small" onClick={() => act(u, "disable")}>Disable</button>}
               <button className="btn small" onClick={() => act(u, u.is_admin ? "remove_admin" : "make_admin")}>{u.is_admin ? "Remove admin" : "Make admin"}</button>
-              <button className="btn small ghosty" style={{ color: "#B42318" }} onClick={() => act(u, "delete")}>Delete</button>
+              <button className="btn small ghosty" style={{ color: "var(--danger)" }} onClick={() => act(u, "delete")}>Delete</button>
             </div>
           </div>
         ))}
