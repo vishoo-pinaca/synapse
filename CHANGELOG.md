@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for people using Synapse and anything the server team must do when updating.
 
+## Unreleased
+
+- **Gemini as an alternative AI:** set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` and Gemini model ids in `AI_MODEL_MAIN` / `AI_MODEL_FAST`. Same prompts, output checks and error messages as Claude. Claude stays the default; nothing changes for servers that do not set `AI_PROVIDER`.
+
 ## 2026-12-09: first release candidate
 
 For people:

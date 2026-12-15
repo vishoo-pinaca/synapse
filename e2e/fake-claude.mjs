@@ -97,6 +97,20 @@ http.createServer((req, res) => {
       if (method === "users.info") return res.end(JSON.stringify({ ok: true, user: { real_name: "Priya", profile: { real_name: "Priya" } } }));
       return res.end(JSON.stringify({ ok: true, ts: "1765200001.000200" }));
     }
+    // Gemini generateContent (AI_PROVIDER=gemini, GEMINI_API_URL=http://localhost:4011/gemini): same answers as the Claude stand-in.
+    const gm = url.pathname.match(/^\/gemini\/models\/([^/:]+):generateContent$/);
+    if (gm) {
+      if (fail.gemini) {
+        res.statusCode = fail.gemini;
+        return res.end(JSON.stringify({ error: { code: fail.gemini, status: "UNAVAILABLE", message: "fake failure" } }));
+      }
+      calls++;
+      const g = JSON.parse(body);
+      const r = { system: g.systemInstruction?.parts?.[0]?.text ?? "", messages: [{ role: "user", content: g.contents?.[0]?.parts?.[0]?.text ?? "" }] };
+      prompts.push({ system: r.system, user: JSON.stringify(r.messages) });
+      console.error(`call ${calls}: gemini model=${decodeURIComponent(gm[1])} thinking=${g.generationConfig?.thinkingConfig?.thinkingLevel} schema=${!!g.generationConfig?.responseJsonSchema}`);
+      return res.end(JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify(claude(r)) }] }, finishReason: "STOP" }] }));
+    }
     if (fail.claude) {
       res.statusCode = fail.claude;
       return res.end(JSON.stringify({ type: "error", error: { type: fail.claude === 401 ? "authentication_error" : "overloaded_error", message: "fake failure" } }));

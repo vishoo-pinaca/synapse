@@ -3,16 +3,20 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 
 /**
- * Models and effort are configurable per deployment, so a test key and a
- * production key can run the same code. MAIN extracts tasks and answers
+ * Provider, models and effort are configurable per deployment, so a test key
+ * and a production key can run the same code. MAIN extracts tasks and answers
  * questions; FAST screens every inbound message.
  *
- * Defaults are the cheapest setup (Claude Haiku 5.5 at low effort) for testing.
- * For production quality, set e.g. AI_MODEL_MAIN=claude-opus-5-5 (or
+ * AI_PROVIDER=claude (default) uses ANTHROPIC_API_KEY; AI_PROVIDER=gemini uses
+ * GEMINI_API_KEY. Same prompts and output schemas either way.
+ *
+ * Claude defaults are the cheapest setup (Claude Haiku 5.5 at low effort) for
+ * testing. For production quality, set e.g. AI_MODEL_MAIN=claude-opus-5-5 (or
  * claude-sonnet-5-5) and AI_EFFORT_MAIN=medium.
  */
-export const MODEL_MAIN = process.env.AI_MODEL_MAIN ?? "claude-haiku-5-5";
-export const MODEL_FAST = process.env.AI_MODEL_FAST ?? "claude-haiku-5-5";
+export const PROVIDER: "claude" | "gemini" = process.env.AI_PROVIDER?.trim().toLowerCase() === "gemini" ? "gemini" : "claude";
+export const MODEL_MAIN = process.env.AI_MODEL_MAIN || (PROVIDER === "gemini" ? "gemini-flash-latest" : "claude-haiku-5-5");
+export const MODEL_FAST = process.env.AI_MODEL_FAST || (PROVIDER === "gemini" ? "gemini-flash-lite-latest" : "claude-haiku-5-5");
 type Effort = "low" | "medium" | "high";
 const effort = (v: string | undefined, fallback: Effort): Effort =>
   v === "low" || v === "medium" || v === "high" ? v : fallback;
@@ -43,7 +47,7 @@ export interface WorkspaceContext {
 
 export class ModelRefusalError extends Error {}
 
-/** Claude could not be reached or refused the key. The message is safe to show to people. */
+/** The AI could not be reached or refused the key. The message is safe to show to people. */
 export class AiUnavailableError extends Error {
   override name = "UserError";
   constructor(message: string, public status = 503, public apiStatus?: number) {
@@ -51,14 +55,17 @@ export class AiUnavailableError extends Error {
   }
 }
 
-async function structured<T extends z.ZodType>(opts: {
+interface StructuredOpts<T extends z.ZodType> {
   model: string;
   system: string;
   user: string;
   schema: T;
   maxTokens: number;
   effort: Effort;
-}): Promise<z.infer<T>> {
+}
+
+async function structured<T extends z.ZodType>(opts: StructuredOpts<T>): Promise<z.infer<T>> {
+  if (PROVIDER === "gemini") return gemini(opts);
   const fallbacks = supportsFallbacks(opts.model);
   let response;
   try {
@@ -88,6 +95,83 @@ function call(opts: { model: string; system: string; user: string; schema: z.Zod
     output_config: { effort: opts.effort, format: betaZodOutputFormat(opts.schema) },
     ...(fallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Gemini (AI_PROVIDER=gemini): the same prompts and schemas over the REST API
+// ---------------------------------------------------------------------------
+
+// Gemini counts thinking toward the output limit, so leave room for it on top of the answer.
+const THINKING_ROOM = 16384;
+const GEMINI_BLOCKED = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"]);
+
+interface GeminiResponse {
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+  error?: { code?: number; status?: string; message?: string };
+}
+
+async function gemini<T extends z.ZodType>(opts: StructuredOpts<T>): Promise<z.infer<T>> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new AiUnavailableError("The Gemini API key is missing. Ask your admin to set GEMINI_API_KEY on the server.", 503);
+  const { $schema: _, ...schema } = z.toJSONSchema(opts.schema) as Record<string, unknown>;
+  const base = (process.env.GEMINI_API_URL ?? "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, "");
+  const send = (thinking: boolean) =>
+    fetch(`${base}/models/${encodeURIComponent(opts.model)}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      signal: AbortSignal.timeout(120_000),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: opts.system }] },
+        contents: [{ role: "user", parts: [{ text: opts.user }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseJsonSchema: schema,
+          maxOutputTokens: opts.maxTokens + THINKING_ROOM,
+          ...(thinking ? { thinkingConfig: { thinkingLevel: opts.effort } } : {}),
+        },
+      }),
+    });
+
+  let res: Response;
+  let data: GeminiResponse;
+  try {
+    res = await send(true);
+    data = (await res.json().catch(() => ({}))) as GeminiResponse;
+    // Older or smaller models reject thinking levels: ask once more without one.
+    if (res.status === 400 && /thinking/i.test(data.error?.message ?? "")) {
+      res = await send(false);
+      data = (await res.json().catch(() => ({}))) as GeminiResponse;
+    }
+  } catch (err) {
+    console.error(`gemini ${opts.model}: network ${err instanceof Error ? err.message : err}`);
+    throw new AiUnavailableError("The AI is busy right now. Try again in a minute.", 503);
+  }
+
+  if (!res.ok) {
+    const st = res.status;
+    const msg = data.error?.message ?? res.statusText;
+    console.error(`gemini ${opts.model}: ${st} ${msg.slice(0, 300)}`);
+    if (st === 401 || st === 403 || (st === 400 && /api key/i.test(msg))) throw new AiUnavailableError("The Gemini API key is not working. Ask your admin to check GEMINI_API_KEY on the server.", 503, st);
+    if (st === 404) throw new AiUnavailableError(`The AI model ${opts.model} is not available to this API key. Ask your admin to check AI_MODEL_* settings.`, 503, st);
+    if (st === 429 || st >= 500) throw new AiUnavailableError("The AI is busy or over its quota right now. Try again in a minute.", 503, st);
+    throw new Error(`Gemini ${st}: ${msg.slice(0, 300)}`);
+  }
+
+  const cand = data.candidates?.[0];
+  if (data.promptFeedback?.blockReason || (cand?.finishReason && GEMINI_BLOCKED.has(cand.finishReason))) {
+    throw new ModelRefusalError("Model declined this message");
+  }
+  const text = (cand?.content?.parts ?? []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error(`No structured output (finishReason=${cand?.finishReason ?? "none"})`);
+  }
+  const parsed = opts.schema.safeParse(json);
+  if (!parsed.success) throw new Error(`Gemini output did not match the schema: ${parsed.error.message.slice(0, 300)}`);
+  return parsed.data as z.infer<T>;
 }
 
 // ---------------------------------------------------------------------------
