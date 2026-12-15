@@ -17,9 +17,10 @@ import { z } from "zod";
 export const PROVIDER: "claude" | "gemini" = process.env.AI_PROVIDER?.trim().toLowerCase() === "gemini" ? "gemini" : "claude";
 export const MODEL_MAIN = process.env.AI_MODEL_MAIN || (PROVIDER === "gemini" ? "gemini-flash-latest" : "claude-haiku-5-5");
 export const MODEL_FAST = process.env.AI_MODEL_FAST || (PROVIDER === "gemini" ? "gemini-flash-lite-latest" : "claude-haiku-5-5");
-type Effort = "low" | "medium" | "high";
+// "minimal" is Gemini's lowest thinking level; Claude treats it as "low".
+type Effort = "minimal" | "low" | "medium" | "high";
 const effort = (v: string | undefined, fallback: Effort): Effort =>
-  v === "low" || v === "medium" || v === "high" ? v : fallback;
+  v === "minimal" || v === "low" || v === "medium" || v === "high" ? v : fallback;
 const EFFORT_MAIN = effort(process.env.AI_EFFORT_MAIN, "low");
 const EFFORT_FAST = effort(process.env.AI_EFFORT_FAST, "low");
 
@@ -92,7 +93,7 @@ function call(opts: { model: string; system: string; user: string; schema: z.Zod
     max_tokens: opts.maxTokens,
     system: opts.system,
     messages: [{ role: "user", content: opts.user }],
-    output_config: { effort: opts.effort, format: betaZodOutputFormat(opts.schema) },
+    output_config: { effort: opts.effort === "minimal" ? "low" : opts.effort, format: betaZodOutputFormat(opts.schema) },
     ...(fallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
   });
 }

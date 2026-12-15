@@ -25,7 +25,7 @@ process.env.AI_PROVIDER = "gemini";
 process.env.GEMINI_API_KEY = "test-key";
 process.env.GEMINI_API_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1beta`;
 process.env.AI_MODEL_FAST = "gemini-test-fast";
-process.env.AI_EFFORT_FAST = "low";
+process.env.AI_EFFORT_FAST = "minimal";
 const ai = await import("./index.js");
 
 const ctx = { ownerName: "Vishoo", timezone: "Asia/Kolkata", team: [] };
@@ -47,7 +47,7 @@ test("sends the prompt, schema, thinking level and key; returns the parsed answe
   assert.equal(req.body.generationConfig.responseMimeType, "application/json");
   assert.equal(req.body.generationConfig.responseJsonSchema.type, "object");
   assert.equal(req.body.generationConfig.responseJsonSchema.$schema, undefined);
-  assert.deepEqual(req.body.generationConfig.thinkingConfig, { thinkingLevel: "low" });
+  assert.deepEqual(req.body.generationConfig.thinkingConfig, { thinkingLevel: "minimal" });
 });
 
 test("ignores thought parts", async () => {
