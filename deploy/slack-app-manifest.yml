@@ -11,7 +11,7 @@ features:
     always_online: true
 oauth_config:
   redirect_urls:
-    - https://tasks.pinaca.org/api/auth/slack/callback
+    - https://synapse-beige-five.vercel.app/api/auth/slack/callback
   scopes:
     bot:
       - app_mentions:read
@@ -34,7 +34,7 @@ oauth_config:
       - chat:write
 settings:
   event_subscriptions:
-    request_url: https://tasks.pinaca.org/api/slack/events
+    request_url: https://synapse-beige-five.vercel.app/api/slack/events
     bot_events:
       - app_mention
       - message.channels
