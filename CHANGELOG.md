@@ -5,6 +5,7 @@ Newest first. Each entry says what changed for people using Synapse and anything
 ## Unreleased
 
 - **Gemini as an alternative AI:** set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` and Gemini model ids in `AI_MODEL_MAIN` / `AI_MODEL_FAST`. Same prompts, output checks and error messages as Claude. Claude stays the default; nothing changes for servers that do not set `AI_PROVIDER`.
+- **Hosted option: Vercel + Supabase + Railway** ([docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md)). New optional settings `DATABASE_CA_CERT` (TLS to a hosted database) and `DATABASE_POOL_MAX`. Migration 009 runs automatically; on Docker Compose it changes nothing visible.
 
 ## 2026-12-09: first release candidate
 

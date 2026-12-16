@@ -1,4 +1,7 @@
 # One build stage for the whole monorepo, then small runtime images per service.
+# Pick one with --target, or (hosts without --target, e.g. Railway) with the build arg SERVICE.
+ARG SERVICE=web
+
 FROM node:22-alpine AS build
 RUN corepack enable
 WORKDIR /repo
@@ -37,3 +40,6 @@ COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build /repo/apps/web/public ./apps/web/public
 USER node
 CMD ["node", "apps/web/server.js"]
+
+# Default image: the service named by the SERVICE build arg.
+FROM ${SERVICE} AS selected

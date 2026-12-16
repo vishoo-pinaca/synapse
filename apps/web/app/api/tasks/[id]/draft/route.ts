@@ -1,6 +1,9 @@
 import { draftReply } from "@ftm/ai";
 import { authed, readJson } from "../../../../../lib/api";
 
+// The AI can take minutes when it is busy; hosted servers (Vercel) stop requests sooner by default.
+export const maxDuration = 300;
+
 // Claude drafts a reply; nothing is sent until the user presses Send.
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;

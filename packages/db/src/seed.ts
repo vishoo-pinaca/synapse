@@ -3,7 +3,7 @@
 // Safe to re-run: matches the workspace by name and people by name.
 import { readFile } from "node:fs/promises";
 import pg from "pg";
-import { required } from "./index.js";
+import { connection, required } from "./index.js";
 
 interface SeedPerson {
   name: string;
@@ -24,7 +24,7 @@ const file = process.argv[2];
 if (!file) throw new Error("Usage: node dist/seed.js <seed.json>");
 const seed: Seed = JSON.parse(await readFile(file, "utf8"));
 
-const db = new pg.Client({ connectionString: required("DATABASE_OWNER_URL") });
+const db = new pg.Client(connection(required("DATABASE_OWNER_URL")));
 await db.connect();
 await db.query("BEGIN");
 const w = seed.workspace;

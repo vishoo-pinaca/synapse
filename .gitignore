@@ -2,6 +2,9 @@ node_modules
 dist
 .next
 .env
+.env.*
+!.env.example
+.vercel
 *.log
 dump.rdb
 *.tsbuildinfo

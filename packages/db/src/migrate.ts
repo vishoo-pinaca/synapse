@@ -3,10 +3,10 @@ import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import pg from "pg";
-import { required } from "./index.js";
+import { connection, required } from "./index.js";
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "migrations");
-const client = new pg.Client({ connectionString: required("DATABASE_OWNER_URL") });
+const client = new pg.Client(connection(required("DATABASE_OWNER_URL")));
 await client.connect();
 await client.query("CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
 const done = new Set((await client.query("SELECT name FROM schema_migrations")).rows.map((r) => r.name));

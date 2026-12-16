@@ -6,8 +6,22 @@ let appPool: pg.Pool | undefined;
 
 /** Pool connected as the restricted `ftm_app` role (row-level security applies). */
 export function pool(): pg.Pool {
-  appPool ??= new pg.Pool({ connectionString: required("DATABASE_URL"), max: 10 });
+  appPool ??= new pg.Pool({ ...connection(required("DATABASE_URL")), max: Number(process.env.DATABASE_POOL_MAX) || 10 });
   return appPool;
+}
+
+/**
+ * Connection settings for a database URL. With DATABASE_CA_CERT set (a hosted
+ * database such as Supabase), the connection uses TLS and checks the server
+ * against that certificate; any sslmode in the URL is dropped so it cannot
+ * override the check.
+ */
+export function connection(url: string): pg.ClientConfig {
+  const ca = process.env.DATABASE_CA_CERT?.replace(/\\n/g, "\n").trim();
+  if (!ca) return { connectionString: url };
+  const u = new URL(url);
+  for (const k of ["sslmode", "ssl", "sslrootcert", "uselibpqcompat"]) u.searchParams.delete(k);
+  return { connectionString: u.toString(), ssl: { ca, rejectUnauthorized: true } };
 }
 
 /**

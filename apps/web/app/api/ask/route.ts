@@ -1,6 +1,9 @@
 import { answerQuestion } from "@ftm/ai";
 import { authed, bad, readJson } from "../../../lib/api";
 
+// The AI can take minutes when it is busy; hosted servers (Vercel) stop requests sooner by default.
+export const maxDuration = 300;
+
 // "What's pending with Rahul?" answered from the task list.
 export async function POST(req: Request) {
   const { question } = await readJson(req);

@@ -7,12 +7,12 @@
 // Prints a one-time link. Use it for the very first admin, or if every admin is locked out.
 import { createHash, randomBytes } from "node:crypto";
 import pg from "pg";
-import { required } from "./index.js";
+import { connection, required } from "./index.js";
 
 const [cmd, emailArg, ...flags] = process.argv.slice(2);
 const email = (emailArg ?? "").trim().toLowerCase();
 const base = required("PUBLIC_URL").replace(/\/$/, "");
-const client = new pg.Client({ connectionString: required("DATABASE_OWNER_URL") });
+const client = new pg.Client(connection(required("DATABASE_OWNER_URL")));
 await client.connect();
 
 async function token(kind: "invite" | "reset", userId: string | null, admin: boolean, hours: number): Promise<string> {
