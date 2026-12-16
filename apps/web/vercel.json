@@ -3,5 +3,5 @@
   "framework": "nextjs",
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
   "buildCommand": "cd ../.. && pnpm --filter \"@ftm/web...\" build",
-  "regions": ["sin1"]
+  "regions": ["bom1"]
 }

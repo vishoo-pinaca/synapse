@@ -4,15 +4,15 @@ An alternative to [DEPLOY.md](DEPLOY.md) (one server with Docker Compose). Verce
 
 | Part | Where | Cost |
 |---|---|---|
-| Web app (`apps/web`) | Vercel, region `sin1` | Pro for business use |
-| Postgres | Supabase, region Singapore | Free plan is enough |
-| Worker, WhatsApp bridge, Redis | Railway, region Singapore | About $5/month |
+| Web app (`apps/web`) | Vercel, region `bom1` (Mumbai) | Pro for business use |
+| Postgres | Supabase, region `ap-south-1` (Mumbai) | Free plan is enough |
+| Worker, WhatsApp bridge, Redis | Railway, region Southeast Asia (Singapore; Railway has no India region) | About $5/month |
 
 Keep production secrets in `.env.production` on your computer (Git ignores it). The same `ENCRYPTION_KEY` and `SESSION_SECRET` must be set on Vercel and Railway.
 
 ## 1. Supabase
 
-1. Create a project in Singapore with a long random database password.
+1. Create a project in Mumbai (`ap-south-1`), next to Vercel's `bom1`, with a long random database password.
 2. Turn off **Settings → Data API**. Synapse does not use it (migration 009 also removes its table grants).
 3. Download the SSL certificate (**Settings → Database → SSL**). Put it in `DATABASE_CA_CERT`.
 4. Connection strings (use the pooler; the direct address is IPv6 only):
@@ -30,15 +30,15 @@ node packages/db/dist/admin.js invite you@company.com --admin
 ## 2. Railway
 
 1. New project. Add **Redis** and turn on its public address (Vercel needs it).
-2. Add three services from the repo, each with the variable `SERVICE` (the Dockerfile builds that image):
+2. Add two services from the repo, each with the variable `SERVICE` (the Dockerfile builds that image):
    - `worker`: `SERVICE=worker`
    - `wa-bridge`: `SERVICE=wa-bridge`, plus a volume mounted at `/data`
-3. Variables for both: everything in `.env.production` except `DATABASE_POOL_MAX`, with `REDIS_URL` set to Redis's internal address.
+3. Variables for both: the uploaded part of `.env.production` (not `DATABASE_OWNER_URL` or the database passwords), with `REDIS_URL=${{Redis.REDIS_URL}}?family=0` (Railway's internal network can be IPv6 only).
 
 ## 3. Vercel
 
 1. Import the repo. Root Directory: `apps/web` (build settings come from `apps/web/vercel.json`).
-2. Variables: everything in `.env.production`, with `REDIS_URL` set to Redis's public address and `DATABASE_POOL_MAX=3`.
+2. Variables: the uploaded part of `.env.production`, with `REDIS_URL` set to Redis's public address and `DATABASE_POOL_MAX=3`.
 3. `PUBLIC_URL` is the production address, e.g. `https://synapse.vercel.app`. Use that address for Slack and Google, never a preview address.
 
 ## 4. Slack and Google
