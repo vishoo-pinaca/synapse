@@ -21,10 +21,11 @@ CMD ["node", "dist/index.js"]
 FROM node:22-alpine AS wa-bridge
 WORKDIR /app
 COPY --from=build /out/wa-bridge .
-RUN mkdir -p /data && chown node:node /data && chmod 700 /data
+RUN apk add --no-cache su-exec && mkdir -p /data && chown node:node /data && chmod 700 /data
 ENV WA_BRIDGE_DATA=/data
-USER node
-CMD ["node", "dist/index.js"]
+# Starts as root only to take ownership of the data volume (hosts such as Railway
+# mount it owned by root), then runs the bridge as the unprivileged node user.
+CMD ["sh", "-c", "chown node:node \"$WA_BRIDGE_DATA\" && chmod 700 \"$WA_BRIDGE_DATA\" && exec su-exec node node dist/index.js"]
 
 FROM node:22-alpine AS migrate
 WORKDIR /app
