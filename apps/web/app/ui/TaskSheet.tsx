@@ -5,17 +5,23 @@ import { fromLocalInput, originLabel, SOURCE_LABEL, toLocalInput, type Person, t
 
 const STATUS_LABEL: Record<string, string> = { suggested: "Suggested", todo: "To do", in_progress: "In progress", waiting: "Waiting", done: "Done", dismissed: "Dismissed" };
 
+// Unsent replies survive closing the sheet or opening another task (kept until sent or the page reloads).
+const drafts = new Map<string, { reply: string; instruction: string }>();
+
 export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onToggleToday, say }: {
   task: Task; people: Person[]; tz: string; onToday: boolean;
   onClose: () => void; onPatch: (change: Partial<Task>, msg?: string) => void; onToggleToday: () => void; say: (s: string) => void;
 }) {
   const [title, setTitle] = useState(t.title);
-  const [reply, setReply] = useState("");
-  const [instruction, setInstruction] = useState("");
+  const [reply, setReplyState] = useState(drafts.get(t.id)?.reply ?? "");
+  const [instruction, setInstructionState] = useState(drafts.get(t.id)?.instruction ?? "");
+  const keep = (r: string, i: string) => { if (r || i) drafts.set(t.id, { reply: r, instruction: i }); else drafts.delete(t.id); };
+  const setReply = (r: string) => { setReplyState(r); keep(r, instruction); };
+  const setInstruction = (i: string) => { setInstructionState(i); keep(reply, i); };
   const [drafting, setDrafting] = useState(false);
   const [sending, setSending] = useState(false);
   const [target, setTarget] = useState<{ where?: string; to?: string[]; cc?: string[] } | null>(null);
-  useEffect(() => { setTitle(t.title); setReply(""); setInstruction(""); }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTitle(t.title); setReplyState(drafts.get(t.id)?.reply ?? ""); setInstructionState(drafts.get(t.id)?.instruction ?? ""); }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setTarget(null);
     if (!t.can_reply) return;
@@ -42,7 +48,8 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
       const res = await fetch(`/api/tasks/${t.id}/reply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: reply }) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error);
-      setReply("");
+      drafts.delete(t.id);
+      setReplyState(""); setInstructionState("");
       say(`Sent on ${channel}`);
     } catch (e) { say((e as Error).message || "Could not send"); }
     setSending(false);
@@ -56,7 +63,7 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
           <div className="row" style={{ gap: 6 }}>
             <span className="pill src">{originLabel(t)}</span>
             {t.area === "personal" && <span className="pill personal">Personal</span>}
-            {t.from_name && <span style={{ fontSize: 13, color: "var(--muted)" }}>from {t.from_name}</span>}
+            {t.from_name && <span style={{ fontSize: 14, color: "var(--muted)" }}>from {t.from_name}</span>}
           </div>
           <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
         </div>
@@ -101,7 +108,7 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
             <button aria-pressed={t.area === "work"} onClick={() => onPatch({ area: "work" })}>Work</button>
             <button aria-pressed={t.area === "personal"} onClick={() => onPatch({ area: "personal" })}>Personal</button>
           </div>
-          {people.find((p) => p.id === t.owner_id)?.muted && <div style={{ fontSize: 12, color: "var(--muted)" }}>{t.owner_name} won&apos;t be notified while you are testing.</div>}
+          {people.find((p) => p.id === t.owner_id)?.muted && <div style={{ fontSize: 14, color: "var(--muted)" }}>{t.owner_name} won&apos;t be notified while you are testing.</div>}
 
           {t.details && <div style={{ fontSize: 14, color: "var(--ink-2)", whiteSpace: "pre-wrap" }}>{t.details}</div>}
           {t.quote && (
@@ -130,7 +137,7 @@ export function TaskSheet({ task: t, people, tz, onToday, onClose, onPatch, onTo
             <section className="field" style={{ gap: 8 }}>
               <span>Reply on {channel}{t.from_name ? ` to ${t.from_name}` : ""}</span>
               {target?.where && (
-                <div style={{ fontWeight: 400, color: "var(--ink-2)", fontSize: 13, lineHeight: 1.5 }} data-testid="reply-target">
+                <div style={{ fontWeight: 400, color: "var(--ink-2)", fontSize: 14, lineHeight: 1.5 }} data-testid="reply-target">
                   Goes to: {target.where}
                   {target.to?.length ? <div>To: {target.to.join(", ")}</div> : null}
                   {target.cc?.length ? <div>Cc: {target.cc.join(", ")}</div> : null}

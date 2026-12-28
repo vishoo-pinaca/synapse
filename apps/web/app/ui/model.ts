@@ -89,3 +89,9 @@ export function originLabel(t: Pick<Task, "source" | "origin" | "manual_reply">)
   if (t.source === "gmail") return "Email";
   return SOURCE_LABEL[t.source] ?? t.source;
 }
+
+export const STATUS_LABEL: Record<Task["status"], string> = { suggested: "Suggested", todo: "To do", in_progress: "In progress", waiting: "Waiting", done: "Done", dismissed: "Dismissed" };
+export const PRIORITY_LABEL: Record<Task["priority"], string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
+
+/** The calendar day of an instant in the workspace time zone, as YYYY-MM-DD. */
+export const dayIn = (d: Date, tz: string) => dayKey(d, tz);

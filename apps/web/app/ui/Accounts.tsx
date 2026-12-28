@@ -53,13 +53,13 @@ export function Accounts({ say }: { say: (s: string) => void }) {
         <form onSubmit={invite} className="grid2" style={{ paddingBottom: 12 }}>
           <label className="field">Name<input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <label className="field">Work email<input className="input" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
-          <label className="row" style={{ fontSize: 13, gap: 6 }}><input type="checkbox" checked={form.admin} onChange={(e) => setForm({ ...form, admin: e.target.checked })} /> Make them an admin too</label>
+          <label className="row" style={{ fontSize: 14, gap: 6 }}><input type="checkbox" checked={form.admin} onChange={(e) => setForm({ ...form, admin: e.target.checked })} /> Make them an admin too</label>
           <div style={{ justifySelf: "end" }}><button className="btn primary">Send invite</button></div>
         </form>
         {link && (
           <div className="quote" style={{ maxHeight: "none", display: "flex", flexDirection: "column", gap: 8 }} data-testid="invite-link">
             <span>{link.text}</span>
-            <code style={{ overflowWrap: "anywhere", fontSize: 12 }}>{link.url}</code>
+            <code style={{ overflowWrap: "anywhere", fontSize: 14 }}>{link.url}</code>
             <div className="row">
               <button className="btn small" onClick={async () => { await navigator.clipboard.writeText(link.url); say("Link copied"); }}>Copy link</button>
               <button className="btn small ghosty" onClick={() => setLink(null)}>Done</button>

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { LoginHero } from "./LoginHero";
 
 async function post(path: string, body: unknown) {
   const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -11,20 +12,14 @@ async function post(path: string, body: unknown) {
 function Shell({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
   return (
     <div className="auth">
-      <div className="splash" aria-hidden="true">
-        <span className="word" style={{ left: "20%", top: "30%" }}>email</span>
-        <span className="word" style={{ left: "58%", top: "37%" }}>slack</span>
-        <div className="logo">Syn<b>apse</b></div>
-        <span className="word" style={{ left: "32%", top: "62%" }}>whatsapp</span>
-        <span className="word" style={{ left: "56%", top: "69%" }}>one list</span>
-        <div className="cta"><span>→</span><span>Every ask, turned into a task</span></div>
-      </div>
+      {/* The form comes first for keyboard and screen-reader users; CSS places the illustration before it. */}
       <main className="auth-form">
         <div className="brand" style={{ fontSize: 18 }}>Syn<b>apse</b></div>
         <h1>{title}</h1>
         {sub && <p className="sub">{sub}</p>}
         {children}
       </main>
+      <LoginHero />
     </div>
   );
 }

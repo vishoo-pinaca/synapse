@@ -5,17 +5,23 @@ import { TaskSheet } from "./TaskSheet";
 import { CaptureBar, CaptureSheet } from "./Capture";
 import { Icon } from "./Icon";
 import { Apps } from "./Apps";
+import { Nav } from "./Nav";
+import { Footer } from "./Footer";
+import { Filters, filtersOn, matches, SortSelect, sortTasks } from "./Filters";
+import { CardMenu, type CardMenuActions } from "./CardMenu";
+import { ShortcutSheet, useShortcuts } from "./Shortcuts";
+import { useTheme } from "./theme";
+import { useUrlState, type Tab } from "./useUrlState";
 import { dueLabel, isOverdue, originLabel, type Data, type Person, type Task } from "./model";
 
-type Tab = "today" | "board" | "inbox" | "ask" | "apps";
-type Area = "all" | "work" | "personal";
+const TITLES: Record<Tab, string> = { today: "Today", board: "Board", inbox: "Review", ask: "Ask", apps: "Apps" };
 
 const COLUMNS: { status: Task["status"]; label: string; color: string }[] = [
-  { status: "suggested", label: "Suggested", color: "#B5560E" },
-  { status: "todo", label: "To do", color: "#8A7468" },
-  { status: "in_progress", label: "In progress", color: "#FF4D1F" },
-  { status: "waiting", label: "Waiting", color: "#D69E2E" },
-  { status: "done", label: "Done", color: "#2E7D4F" },
+  { status: "suggested", label: "Suggested", color: "var(--accent-2)" },
+  { status: "todo", label: "To do", color: "var(--muted)" },
+  { status: "in_progress", label: "In progress", color: "var(--accent)" },
+  { status: "waiting", label: "Waiting", color: "var(--ink)" },
+  { status: "done", label: "Done", color: "var(--ok)" },
 ];
 
 async function call(path: string, body?: unknown, method = body ? "POST" : "GET") {
@@ -35,12 +41,31 @@ function insertRelative(full: string[], visible: string[], id: string, index: nu
   return rest;
 }
 
-export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolean }) {
+export function App({ firstName, name, email, isAdmin }: { firstName: string; name: string; email: string; isAdmin: boolean }) {
   const [data, setData] = useState<Data | null>(null);
-  const [tab, setTab] = useState<Tab>("today");
-  const [area, setArea] = useState<Area>("all");
-  const [openId, setOpenId] = useState<string | null>(null);
+  // The view, the open task and the filters live in the address bar: refresh, back and shared links all work.
+  const [url, setUrl] = useUrlState();
+  const tab = url.view, area = url.area, openId = url.task;
+  const setTab = useCallback((view: Tab) => setUrl({ view }, "push"), [setUrl]);
+  const openRef = useRef<string | null>(null);
+  openRef.current = openId;
+  const pushedTask = useRef(false);
+  /** Opening a task adds a history entry, so Back closes it; closing it ourselves steps back over that entry. */
+  const setOpenId = useCallback((id: string | null) => {
+    if (id) {
+      if (openRef.current) setUrl({ task: id }, "replace");
+      else { pushedTask.current = true; setUrl({ task: id }, "push"); }
+    } else if (pushedTask.current) { pushedTask.current = false; window.history.back(); }
+    else setUrl({ task: null }, "replace");
+  }, [setUrl]);
+  useEffect(() => { if (!openId) pushedTask.current = false; }, [openId]);
   const [captureOpen, setCaptureOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [theme, setTheme] = useTheme();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [lastSync, setLastSync] = useState<Date | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [online, setOnline] = useState(true);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busy = useRef(false);
@@ -52,24 +77,46 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
   }, []);
 
   const [assigned, setAssigned] = useState<AssignedTask[]>([]);
+  const [loadError, setLoadError] = useState(false);
+  const [pending, setPending] = useState(0);
+  const knownIds = useRef<Set<string>>(new Set());
   const firstLoad = useRef(true);
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Data | null> => {
+    setSyncing(true);
     try {
       const d: Data = await call("/api/tasks/list");
       setData(d);
+      setLoadError(false);
+      setLastSync(new Date());
+      knownIds.current = new Set(d.tasks.map((t) => t.id));
       if (firstLoad.current) {
         firstLoad.current = false;
         const q = new URLSearchParams(window.location.search);
         if (q.get("connected") || q.get("error")) {
-          setTab("apps");
-          window.history.replaceState(null, "", "/");
+          setUrl({ view: "apps" }, "replace"); // also drops ?connected / ?error from the address
           if (q.get("connected")) say("Connected");
           if (q.get("error")) say("That did not work. Please try again.");
-        } else if (d.connections.length === 0 && d.tasks.length === 0) setTab("apps");
+        } else if (d.connections.length === 0 && d.tasks.length === 0) setUrl({ view: "apps" }, "replace");
       }
       setAssigned((await call("/api/assigned")).tasks);
-    } catch (e) { say((e as Error).message); }
-  }, [say]);
+      return d;
+    } catch (e) { setLoadError(true); say((e as Error).message); return null; }
+    finally { setSyncing(false); }
+  }, [say, setUrl]);
+
+  /** After a capture, show an "Adding…" card and poll until a new task shows up (the AI needs a few seconds). */
+  const trackCapture = useCallback(async () => {
+    const before = new Set(knownIds.current);
+    setPending((n) => n + 1);
+    let found = false;
+    for (let i = 0; i < 10 && !found; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const d = await load();
+      found = !!d && d.tasks.some((t) => !before.has(t.id));
+    }
+    setPending((n) => Math.max(0, n - 1));
+    if (!found) say("Still working on it. It will show up shortly.");
+  }, [load, say]);
 
   const dnd = useDnd((r) => void onDrop(r));
   const dragging = dnd.state !== null;
@@ -82,19 +129,32 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
     return () => { clearInterval(t); window.removeEventListener("focus", f); };
   }, [load]);
   useEffect(() => { busy.current = dragging; }, [dragging]);
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    const up = () => { setOnline(true); void load(); };
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
+  }, [load]);
 
   const tz = data?.workspace.timezone ?? "Asia/Kolkata";
   const byId = useMemo(() => new Map((data?.tasks ?? []).map((t) => [t.id, t])), [data]);
-  const inArea = useCallback((t: Task) => area === "all" || t.area === area, [area]);
+  const filters = useMemo(() => ({ area: url.area, source: url.source, priority: url.priority, owner: url.owner, due: url.due }), [url.area, url.source, url.priority, url.owner, url.due]);
+  /** Passes the Work/Personal switch and every other filter that is on. */
+  const inArea = useCallback((t: Task) => matches(t, filters, tz), [filters, tz]);
 
   const todayAll = useMemo(() => (data?.todayIds ?? []).map((id) => byId.get(id)).filter((t): t is Task => !!t), [data, byId]);
   const today = todayAll.filter(inArea);
   const mineOpen = (data?.tasks ?? []).filter((t) => ["todo", "in_progress", "waiting"].includes(t.status) && (t.owner_is_me || !t.owner_id));
-  const later = mineOpen.filter((t) => !data?.todayIds.includes(t.id) && inArea(t))
-    .sort((a, b) => (a.due_at ?? "9").localeCompare(b.due_at ?? "9"));
+  const later = sortTasks(mineOpen.filter((t) => !data?.todayIds.includes(t.id) && inArea(t)), url.sort);
   const delegated = (data?.tasks ?? []).filter((t) => t.owner_id && !t.owner_is_me && ["todo", "in_progress", "waiting"].includes(t.status) && inArea(t));
   const suggested = (data?.tasks ?? []).filter((t) => t.status === "suggested" && inArea(t));
-  const overdue = mineOpen.filter((t) => isOverdue(t)).length;
+  const overdue = mineOpen.filter((t) => isOverdue(t) && inArea(t)).length;
+  const areaNote = area === "all" ? "" : ` (${area === "work" ? "Work" : "Personal"})`;
+  const live = (data?.tasks ?? []).filter((t) => t.status !== "done" && t.status !== "dismissed");
+  const hidden = filtersOn(filters) ? live.length - live.filter(inArea).length : 0;
+  const sources = useMemo(() => [...new Set((data?.tasks ?? []).map((t) => t.source))].sort(), [data]);
 
   /** Optimistic local change, then the server call; reload on failure. */
   const mutate = useCallback(async (local: (d: Data) => Data, remote: () => Promise<unknown>, okText?: string, undo?: () => void) => {
@@ -116,6 +176,34 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
     const prev = t.status;
     void patchTask(t.id, { status: "done", completed_at: new Date().toISOString() }, `Done: ${t.title}`, () => void patchTask(t.id, { status: prev, completed_at: null }));
   }, [patchTask]);
+
+  const toggleToday = useCallback((id: string) => {
+    if (!data) return;
+    const on = data.todayIds.includes(id);
+    void setToday(on ? data.todayIds.filter((x) => x !== id) : [...data.todayIds, id], id);
+    say(on ? "Moved off today's list" : "Added to the end of today");
+  }, [data, setToday, say]);
+
+  /** What the "more" menu on a card can do. Every edit can be undone from the toast. */
+  const cardMenu = (t: Task): CardMenuActions => ({
+    tz,
+    inToday: !!data?.todayIds.includes(t.id),
+    meId: data?.people.find((p) => p.is_me)?.id ?? null,
+    onToggleToday: () => toggleToday(t.id),
+    onDone: () => complete(t),
+    onPatch: (change, okText) => {
+      const before = Object.fromEntries((Object.keys(change) as (keyof Task)[]).map((k) => [k, t[k]])) as Partial<Task>;
+      void patchTask(t.id, change, okText, () => void patchTask(t.id, before));
+    },
+  });
+
+  useShortcuts(!openId && !captureOpen && !helpOpen, {
+    "/": () => searchRef.current?.focus(),
+    n: () => setCaptureOpen(true),
+    r: () => void load(),
+    "?": () => setHelpOpen(true),
+    "1": () => setTab("today"), "2": () => setTab("board"), "3": () => setTab("inbox"), "4": () => setTab("ask"), "5": () => setTab("apps"),
+  });
 
   async function onDrop(r: DropResult) {
     if (!data) return;
@@ -152,36 +240,40 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
 
   return (
     <div className="app">
-      <header className="top">
-        <div className="top-inner">
-          <div className="top-row">
-            <div>
-              <div className="date"><span className="brand">Syn<b>apse</b></span><span>{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: tz })}</span></div>
-              <h1>{greet}, {firstName}</h1>
-              <div className="summary">
-                {data ? `${todayAll.length} on today's list${overdue ? `, ${overdue} overdue` : ""}${suggested.length ? `, ${suggested.length} to review` : ""}` : "Loading…"}
-              </div>
-            </div>
-            <div className="seg" role="group" aria-label="Show">
-              {(["all", "work", "personal"] as Area[]).map((a) => (
-                <button key={a} aria-pressed={area === a} onClick={() => setArea(a)}>{a === "all" ? "All" : a === "work" ? "Work" : "Personal"}</button>
-              ))}
-            </div>
-          </div>
-          <nav className="tabs" role="tablist" aria-label="Views">
-            <button className="tab" role="tab" aria-selected={tab === "today"} onClick={() => setTab("today")}>Today</button>
-            <button className="tab" role="tab" aria-selected={tab === "board"} onClick={() => setTab("board")}>Board</button>
-            <button className="tab" role="tab" aria-selected={tab === "inbox"} onClick={() => setTab("inbox")}>
-              Review {suggested.length > 0 && <span className="badge">{suggested.length}</span>}
-            </button>
-            <button className="tab" role="tab" aria-selected={tab === "ask"} onClick={() => setTab("ask")}>Ask</button>
-            <button className="tab" role="tab" aria-selected={tab === "apps"} onClick={() => setTab("apps")}>Apps</button>
-          </nav>
-        </div>
-      </header>
+      <Nav tab={tab} onTab={setTab} reviewCount={suggested.length} tasks={data?.tasks ?? []} tz={tz}
+        onOpenTask={setOpenId} onCapture={() => setCaptureOpen(true)}
+        user={{ name: name || firstName, email, workspace: data?.workspace.name ?? "" }}
+        theme={theme} onTheme={setTheme} onShortcuts={() => setHelpOpen(true)} searchRef={searchRef} />
 
       <main className={`main ${tab === "board" ? "" : "narrow"}`}>
-        {!data && <div className="empty-state">Loading your tasks…</div>}
+        <div className="page-head">
+          {tab === "today" ? (
+            <>
+              <div className="date">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: tz })}</div>
+              <h1>{greet}, {firstName}</h1>
+              <div className="summary">
+                {data ? `${today.length} on today's list${areaNote}${overdue ? `, ${overdue} overdue` : ""}${suggested.length ? `, ${suggested.length} to review` : ""}` : "Loading…"}
+              </div>
+            </>
+          ) : <h1>{TITLES[tab]}</h1>}
+        </div>
+        {data && (tab === "today" || tab === "board" || tab === "inbox") && (
+          <Filters f={filters} people={data.people} sources={sources} hidden={hidden}
+            onChange={(patch) => setUrl(patch, "replace")}
+            onClear={() => setUrl({ area: "all", source: "", priority: "", owner: "", due: "" }, "replace")} />
+        )}
+
+        {!data && !loadError && (
+          <div className="skels" role="status" aria-label="Loading your tasks">
+            {[0, 1, 2, 3, 4].map((i) => <div key={i} className="skel" />)}
+          </div>
+        )}
+        {!data && loadError && (
+          <div className="empty-state" role="alert">
+            <p>Could not load your tasks. Check your connection and try again.</p>
+            <button className="btn primary" onClick={() => void load()}>Retry</button>
+          </div>
+        )}
 
         {data && tab !== "apps" && data.connections.some((c) => c.status === "reconnect") && (
           <div className="notice" role="status" data-testid="reconnect-notice">
@@ -191,16 +283,17 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
         )}
         {data && tab === "today" && (
           <>
-            <CaptureBar onAdded={() => { say("Got it. Adding in a few seconds…"); setTimeout(load, 4000); }} onError={say} />
+            <CaptureBar onAdded={() => { say("Got it."); void trackCapture(); }} onError={say} />
+            {pending > 0 && <div className="card pending" role="status"><div className="body"><div className="title">Adding {pending > 1 ? `${pending} captures` : "your task"}…</div><div className="meta"><span>AI is reading it. This takes a few seconds.</span></div></div></div>}
             <div className="section-head">
               <h2>Today, in your order</h2>
               <span className="hint">Drag to reorder{data.workspace.learnedFrom ? ` · learned from ${data.workspace.learnedFrom} moves` : ""}</span>
             </div>
             <div ref={dnd.containerRef("today")} className={`list ${today.length === 0 && !dragging ? "empty" : ""} ${dnd.state?.over === "today" && dnd.state.from !== "today" ? "drop-over" : ""}`}>
-              {today.length === 0 && !dragging && <span>Nothing ranked for today. Drag a task up from Up next.</span>}
+              {today.length === 0 && !dragging && <span>Nothing ranked for today. Tap the star on a task in Up next, or drag it up.</span>}
               {withPlaceholder(today, "today", dnd.state).map((t, i, arr) =>
                 t === "placeholder" ? <div key="ph" className="placeholder" style={{ height: dnd.state!.height }} /> : (
-                  <TaskCard key={t.id} t={t} tz={tz} dnd={dnd} container="today" rank={arr.slice(0, i + 1).filter((x) => x !== "placeholder" && x.id !== dnd.state?.id).length}
+                  <TaskCard key={t.id} t={t} tz={tz} dnd={dnd} container="today" menu={cardMenu(t)} rank={arr.slice(0, i + 1).filter((x) => x !== "placeholder" && x.id !== dnd.state?.id).length}
                     onOpen={() => setOpenId(t.id)} onDone={() => complete(t)}
                     onKey={(dir) => {
                       const ids = today.map((x) => x.id); const idx = ids.indexOf(t.id) + dir;
@@ -211,12 +304,16 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
               )}
             </div>
 
-            <div className="section-head"><h2>Up next</h2><span className="hint">{later.length} open · drag into today</span></div>
+            <div className="section-head">
+              <h2>Up next</h2>
+              <span className="hint">{later.length} open · drag into today <SortSelect sort={url.sort} onChange={(sort) => setUrl({ sort }, "replace")} /></span>
+            </div>
             <div ref={dnd.containerRef("later")} className={`list ${later.length === 0 && !dragging ? "empty" : ""} ${dnd.state?.over === "later" && dnd.state.from === "today" ? "drop-over" : ""}`}>
               {later.length === 0 && !dragging && <span>All clear.</span>}
               {withPlaceholder(later, "later", dnd.state?.from === "today" ? dnd.state : dnd.state ? { ...dnd.state, over: null } : null).map((t) =>
                 t === "placeholder" ? <div key="ph" className="placeholder" style={{ height: dnd.state!.height }} /> : (
-                  <TaskCard key={t.id} t={t} tz={tz} dnd={dnd} container="later" onOpen={() => setOpenId(t.id)} onDone={() => complete(t)} />
+                  <TaskCard key={t.id} t={t} tz={tz} dnd={dnd} container="later" menu={cardMenu(t)} onOpen={() => setOpenId(t.id)} onDone={() => complete(t)}
+                    onToday={() => { void setToday([...data.todayIds, t.id], t.id); say("Added to the end of today"); }} />
                 ),
               )}
             </div>
@@ -231,7 +328,7 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
                         <div className={`title ${a.status === "done" ? "done" : ""}`}>{a.title}</div>
                         <div className="meta"><span>From {a.assigned_by}</span>{a.due_at && <span>· {dueLabel(a.due_at, tz)}</span>}</div>
                       </div>
-                      <select className="select" style={{ height: 34, fontSize: 13, borderRadius: 999 }} aria-label={`Status of ${a.title}`} value={a.status}
+                      <select className="select" style={{ height: 34, fontSize: 14 }} aria-label={`Status of ${a.title}`} value={a.status}
                         onChange={async (e) => {
                           const status = e.target.value as AssignedTask["status"];
                           setAssigned((xs) => xs.map((x) => (x.id === a.id ? { ...x, status } : x)));
@@ -249,7 +346,7 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
               <>
                 <div className="section-head"><h2>With your team</h2><span className="hint">{delegated.length}</span></div>
                 <div className="list">
-                  {delegated.map((t) => <TaskCard key={t.id} t={t} tz={tz} onOpen={() => setOpenId(t.id)} onDone={() => complete(t)} />)}
+                  {delegated.map((t) => <TaskCard key={t.id} t={t} tz={tz} menu={cardMenu(t)} onOpen={() => setOpenId(t.id)} onDone={() => complete(t)} />)}
                 </div>
               </>
             )}
@@ -270,7 +367,7 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
                   <div ref={dnd.containerRef(key)} className={`list ${dnd.state?.over === key && dnd.state.from !== key ? "drop-over" : ""}`}>
                     {withPlaceholder(items, key, dnd.state).map((t) =>
                       t === "placeholder" ? <div key="ph" className="placeholder" style={{ height: dnd.state!.height }} /> : (
-                        <TaskCard key={t.id} t={t} tz={tz} dnd={dnd} container={key} compact onOpen={() => setOpenId(t.id)} onDone={c.status === "done" ? undefined : () => complete(t)} />
+                        <TaskCard key={t.id} t={t} tz={tz} dnd={dnd} container={key} compact menu={cardMenu(t)} onOpen={() => setOpenId(t.id)} onDone={c.status === "done" ? undefined : () => complete(t)} />
                       ),
                     )}
                     {items.length === 0 && !dragging && <div className="empty-state" style={{ padding: 16 }}>Drop here</div>}
@@ -291,20 +388,20 @@ export function App({ firstName, isAdmin }: { firstName: string; isAdmin: boolea
         {data && tab === "apps" && <Apps data={data} say={say} onChanged={load} isAdmin={isAdmin} firstRun={data.connections.length === 0 && data.tasks.length === 0} />}
       </main>
 
+      <Footer workspace={data?.workspace.name ?? ""} connections={data?.connections ?? []} lastSync={lastSync} syncing={syncing} online={online} tz={tz}
+        onRefresh={() => void load()} onShortcuts={() => setHelpOpen(true)} theme={theme} onTheme={setTheme} />
+
       <button className="fab" aria-label="Quick capture" onClick={() => setCaptureOpen(true)}><Icon name="plus" size={24} /></button>
 
       {open && data && (
         <TaskSheet task={open} people={data.people} tz={tz} onToday={data.todayIds.includes(open.id)}
           onClose={() => setOpenId(null)}
           onPatch={(change, msg) => patchTask(open.id, change, msg)}
-          onToggleToday={() => {
-            const on = data.todayIds.includes(open.id);
-            void setToday(on ? data.todayIds.filter((x) => x !== open.id) : [...data.todayIds, open.id], open.id);
-            say(on ? "Moved off today's list" : "Added to the end of today");
-          }}
+          onToggleToday={() => toggleToday(open.id)}
           say={say} />
       )}
-      {captureOpen && <CaptureSheet onClose={() => setCaptureOpen(false)} onAdded={() => { setCaptureOpen(false); say("Got it. Adding in a few seconds…"); setTimeout(load, 4000); }} onError={say} />}
+      {captureOpen && <CaptureSheet onClose={() => setCaptureOpen(false)} onAdded={() => { setCaptureOpen(false); say("Got it."); void trackCapture(); }} onError={say} />}
+      {helpOpen && <ShortcutSheet onClose={() => setHelpOpen(false)} />}
       {toast && (
         <div className="toast" role="status">
           <span>{toast.text}</span>
@@ -327,9 +424,9 @@ function columnTasks(tasks: Task[], status: Task["status"], keep: (t: Task) => b
     (a.board_rank ?? 1e9) - (b.board_rank ?? 1e9) || (a.due_at ?? "9").localeCompare(b.due_at ?? "9") || b.created_at.localeCompare(a.created_at));
 }
 
-function TaskCard({ t, tz, dnd, container, rank, compact, onOpen, onDone, onKey }: {
-  t: Task; tz: string; dnd?: ReturnType<typeof useDnd>; container?: string; rank?: number; compact?: boolean;
-  onOpen: () => void; onDone?: () => void; onKey?: (dir: -1 | 1) => void;
+function TaskCard({ t, tz, dnd, container, rank, compact, menu, onOpen, onDone, onToday, onKey }: {
+  t: Task; tz: string; dnd?: ReturnType<typeof useDnd>; container?: string; rank?: number; compact?: boolean; menu?: CardMenuActions;
+  onOpen: () => void; onDone?: () => void; onToday?: () => void; onKey?: (dir: -1 | 1) => void;
 }) {
   const item = dnd && container ? dnd.itemProps(t.id, container) : null;
   const due = dueLabel(t.due_at, tz);
@@ -337,7 +434,7 @@ function TaskCard({ t, tz, dnd, container, rank, compact, onOpen, onDone, onKey 
   return (
     <div {...(item ?? {})} className={`card ${late ? "overdue" : ""}`} style={item?.style} onClick={onOpen}
       role="button" tabIndex={0} aria-label={`${t.title}. Open details`}
-      onKeyDown={(e) => { if (e.key === "Enter") onOpen(); }}>
+      onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(); }}>
       {rank !== undefined && <span className="rank" aria-hidden="true">{rank}</span>}
       {onDone && (
         <button className={`check ${t.status === "done" ? "done" : ""}`} aria-label="Mark done" onClick={(e) => { e.stopPropagation(); onDone(); }}>
@@ -357,6 +454,12 @@ function TaskCard({ t, tz, dnd, container, rank, compact, onOpen, onDone, onKey 
           {t.duplicates > 0 && <span title="Also arrived on another channel">+{t.duplicates}</span>}
         </div>
       </div>
+      {onToday && (
+        <button className="icon-btn mini" aria-label={`Add "${t.title}" to today`} title="Add to today" onClick={(e) => { e.stopPropagation(); onToday(); }}>
+          <Icon name="star" size={16} />
+        </button>
+      )}
+      {menu && <CardMenu t={t} {...menu} />}
       {dnd && container && (
         <button className="grip" aria-label={onKey ? "Drag to reorder, or use arrow keys" : "Drag"} {...dnd.gripProps(t.id, container)}
           onClick={(e) => e.stopPropagation()}

@@ -3,8 +3,8 @@
   "short_name": "Synapse",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F5EFE7",
-  "theme_color": "#F5EFE7",
+  "background_color": "#F8F6F1",
+  "theme_color": "#F8F6F1",
   "icons": [
     {
       "src": "/icon.svg",

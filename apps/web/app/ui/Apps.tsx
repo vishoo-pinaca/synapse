@@ -71,10 +71,6 @@ export function Apps({ data, say, onChanged, firstRun, isAdmin }: { data: Data; 
 
       <People people={data.people} say={say} onChanged={onChanged} />
       {isAdmin && <Accounts say={say} />}
-
-      <form action="/api/auth/logout" method="post" style={{ marginTop: 20 }}>
-        <button className="btn ghosty" type="submit">Sign out</button>
-      </form>
     </>
   );
 }
@@ -93,7 +89,7 @@ function Tool({ name, what, accounts, labels, broken, reconnect, addAnother, con
             {broken?.[i]
               ? <span className="status-warn">Needs reconnecting</span>
               : <span className="status-ok">Connected</span>}
-            <span style={{ fontSize: 13, overflowWrap: "anywhere" }}>{labels?.[i] ?? a}</span>
+            <span style={{ fontSize: 14, overflowWrap: "anywhere" }}>{labels?.[i] ?? a}</span>
             {broken?.[i] && reconnect && <a className="btn primary small" href={reconnect.endsWith("=") ? reconnect + encodeURIComponent(a) : reconnect}>Reconnect</a>}
             <button className="btn ghosty small" onClick={() => onDisconnect(a)}>Disconnect</button>
           </div>
@@ -120,7 +116,7 @@ function People({ people, say, onChanged }: { people: Person[]; say: (s: string)
     <>
       <div className="section-head"><h2>People you work with</h2><span className="hint">{others.length}</span></div>
       <div className="answer" style={{ gap: 0 }}>
-        <div style={{ fontSize: 13, color: "var(--muted)", lineHeight: 1.5, paddingBottom: 8 }}>
+        <div style={{ fontSize: 14, color: "var(--muted)", lineHeight: 1.5, paddingBottom: 8 }}>
           Add their work email so they can sign in and see the tasks you give them, and only those. Muted people get no messages from the app.
         </div>
         {others.map((p) => (
@@ -130,7 +126,7 @@ function People({ people, say, onChanged }: { people: Person[]; say: (s: string)
               <input className="input" style={{ width: "100%", marginTop: 6 }} aria-label={`${p.name} email`} placeholder="Work email" defaultValue={p.email ?? ""}
                 onBlur={(e) => e.target.value.trim().toLowerCase() !== (p.email ?? "") && patch(p.id, { email: e.target.value })} />
             </div>
-            <label className="row" style={{ fontSize: 13, gap: 6 }}>
+            <label className="row" style={{ fontSize: 14, gap: 6 }}>
               <input type="checkbox" checked={p.muted} onChange={(e) => patch(p.id, { muted: e.target.checked })} /> Muted
             </label>
           </div>
