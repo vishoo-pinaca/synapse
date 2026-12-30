@@ -21,6 +21,15 @@ const SLACK_CONVOS = {
 function claude(r) {
   const sys = typeof r.system === "string" ? r.system : JSON.stringify(r.system);
   const user = JSON.stringify(r.messages);
+  // A reply to an earlier message: "done" completes the quoted task(s), "Friday" moves the date and raises the priority.
+  if (sys.includes("reply to an earlier message")) {
+    const ids = [...user.matchAll(/\\"id\\":\\"([0-9a-f-]{36})\\",\\"title\\"/g)].map((m) => m[1]);
+    const reply = user.slice(user.lastIndexOf("<message>"));
+    const all = (o) => ids.map((task_id) => ({ task_id, status: null, due: null, owner: null, waiting_on: null, priority: null, ...o }));
+    if (reply.includes("done")) return { updates: all({ status: "done" }), new_work: false };
+    if (reply.includes("Friday")) return { updates: all({ due: "2027-01-01", priority: "urgent" }), new_work: false };
+    return { updates: [], new_work: false };
+  }
   if (sys.includes("screen incoming")) return { actionable: true, category: "request", reason: "asks for a deliverable" };
   if (sys.includes("turn a founder")) {
     if (user.includes("milk")) return { tasks: [] };

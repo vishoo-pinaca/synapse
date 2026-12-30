@@ -3,6 +3,7 @@ import { withWorkspace } from "@ftm/db";
 import {
   getConnection, inboundQueue, insertRawMessage, sendWhatsAppText, type WhatsAppCredentials, type WhatsAppJob,
 } from "@ftm/integrations";
+import { findQuoted } from "./replies.js";
 
 /**
  * A WhatsApp message to the bot number. From the founder it is a command:
@@ -25,7 +26,10 @@ export async function handleWhatsApp(job: WhatsAppJob): Promise<void> {
     return;
   }
 
-  if (fromFounder && !m.forwarded && isQuestion(m.text)) {
+  // A reply to a message that created a task updates that task, even when phrased as a question ("can we do Friday?").
+  const quotesTask = !!m.contextMessageId && !!(await withWorkspace(ws, (db) => findQuoted(db, m.contextMessageId!)));
+
+  if (fromFounder && !m.forwarded && !quotesTask && isQuestion(m.text)) {
     const { tasks, tz } = await withWorkspace(ws, async (db) => ({
       tz: (await db.query(`SELECT timezone FROM workspaces WHERE id = $1`, [ws])).rows[0].timezone as string,
       tasks: (await db.query(
@@ -51,7 +55,10 @@ export async function handleWhatsApp(job: WhatsAppJob): Promise<void> {
       body: m.text!,
       receivedAt: m.timestamp,
       // capture: the founder sent it on purpose, so skip the noise filter and confirm back.
-      replyMeta: { phone_number_id: m.phoneNumberId, from: m.from, message_id: m.messageId, capture: fromFounder },
+      replyMeta: {
+        phone_number_id: m.phoneNumberId, from: m.from, message_id: m.messageId, capture: fromFounder,
+        ...(m.contextMessageId ? { quoted_external_id: m.contextMessageId } : {}),
+      },
     }),
   );
   if (rawId) await inboundQueue().add("whatsapp", { workspaceId: ws, rawMessageId: rawId }, { jobId: rawId });

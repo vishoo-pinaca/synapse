@@ -2,7 +2,7 @@
 
 How people will actually use Synapse, the unusual situations we thought through, what Synapse does in each, and which automated test proves it. Tests run on every push (GitHub Actions) and locally with the e2e suite.
 
-Test files: `e2e/steps.mjs` (API, privacy, integrations), `e2e/ui.mjs` (real browser, mouse, keyboard and touch), `packages/integrations/src/*.test.ts`, `apps/worker/src/pipeline.test.ts`, `apps/wa-bridge/src/filter.test.ts`.
+Test files: `e2e/steps.mjs` (API, privacy, integrations), `e2e/ui.mjs` (real browser, mouse, keyboard and touch), `packages/integrations/src/*.test.ts`, `apps/worker/src/pipeline.test.ts`, `apps/worker/src/replies.test.ts`, `apps/wa-bridge/src/filter.test.ts`.
 
 ## Everyday
 
@@ -15,6 +15,9 @@ Test files: `e2e/steps.mjs` (API, privacy, integrations), `e2e/ui.mjs` (real bro
 | "Call Mom tonight" typed or dictated | Personal task, always yours, never visible to anyone else | steps: quick capture |
 | Text the WhatsApp bot "remind me to pay the GST" | Task added, bot answers "Added" | steps: WhatsApp |
 | Message in a watched WhatsApp group | Task, marked "Reply yourself in WhatsApp" | steps: bridge ingest |
+| You or the task's owner reply to that WhatsApp message ("done", "push to Friday") | The same task is updated; the reply is kept as a note | steps: WhatsApp replies, `replies.test.ts` |
+| Someone else replies to it | Note on the task only; nothing changes | steps: WhatsApp replies |
+| Reply to the bot's "Added" message | The task it added is updated, bot answers "Updated" | steps: WhatsApp replies |
 | Drag tasks to reorder today | Exact order kept; the model learns your preferences | ui: drag (mouse, keyboard, touch) |
 | Take a task off today | Stays off until tomorrow | integrations unit tests |
 | Move cards across the Kanban board | Status changes; order saved | ui: board drag |

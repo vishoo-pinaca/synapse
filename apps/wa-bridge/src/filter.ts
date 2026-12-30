@@ -2,7 +2,7 @@
 // the WhatsApp library so it can be unit tested.
 
 export interface MinimalMessage {
-  key: { remoteJid?: string | null; id?: string | null; fromMe?: boolean | null; participant?: string | null };
+  key: { remoteJid?: string | null; id?: string | null; fromMe?: boolean | null; participant?: string | null; participantAlt?: string | null };
   message?: Record<string, any> | null;
   messageTimestamp?: number | { toNumber(): number } | null;
   pushName?: string | null;
@@ -31,10 +31,15 @@ export function shouldRead(m: MinimalMessage, rules: ReadRules): boolean {
   return false;
 }
 
+/** Disappearing, view-once and edited messages wrap the real one. */
+function unwrap(message: Record<string, any>): Record<string, any> {
+  return message.ephemeralMessage?.message ?? message.viewOnceMessage?.message ?? message.viewOnceMessageV2?.message ?? message.editedMessage?.message ?? message;
+}
+
 /** The readable text of a message, or null for media without a caption, reactions, polls and the like. */
 export function messageText(message: Record<string, any> | null | undefined): string | null {
   if (!message) return null;
-  const m = message.ephemeralMessage?.message ?? message.viewOnceMessage?.message ?? message.viewOnceMessageV2?.message ?? message.editedMessage?.message ?? message;
+  const m = unwrap(message);
   const text =
     m.conversation ??
     m.extendedTextMessage?.text ??
@@ -45,6 +50,21 @@ export function messageText(message: Record<string, any> | null | undefined): st
     null;
   const t = typeof text === "string" ? text.trim() : "";
   return t ? t : null;
+}
+
+/** The id of the message this one replies to (the quoted message), or null when it is not a reply. */
+export function quotedId(message: Record<string, any> | null | undefined): string | null {
+  if (!message) return null;
+  const m = unwrap(message);
+  const ctx =
+    m.extendedTextMessage?.contextInfo ??
+    m.imageMessage?.contextInfo ??
+    m.videoMessage?.contextInfo ??
+    m.documentMessage?.contextInfo ??
+    m.documentWithCaptionMessage?.message?.documentMessage?.contextInfo ??
+    null;
+  const id = ctx?.stanzaId;
+  return typeof id === "string" && id ? id : null;
 }
 
 export function timestampOf(m: MinimalMessage): Date {

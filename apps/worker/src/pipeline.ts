@@ -1,6 +1,7 @@
-import { extractTasks, filterMessage, findDuplicate, ModelRefusalError, type ExtractedTask, type InboundMessage, type WorkspaceContext } from "@ftm/ai";
+import { extractTasks, filterMessage, findDuplicate, interpretReply, ModelRefusalError, type ExtractedTask, type InboundMessage, type WorkspaceContext } from "@ftm/ai";
 import { withWorkspace, type Db } from "@ftm/db";
 import { getConnection, sendWhatsAppText, type WhatsAppCredentials } from "@ftm/integrations";
+import { applyToTask, canChange, describeChanges, findQuoted, planChanges, replySender, type Changes } from "./replies.js";
 
 /** Tasks the model is less sure about wait in the Suggested inbox for one-tap review. */
 const AUTO_ACCEPT_CONFIDENCE = 0.75;
@@ -33,9 +34,17 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
   };
 
   try {
+    // A WhatsApp reply to a message that created a task updates that task instead of making a new one.
+    const reply = await applyReply(workspaceId, rawMessageId, row, msg, ctx);
+    if (reply?.done) {
+      if (row.reply_meta?.capture === true && reply.updated.length) await confirmOnWhatsApp(workspaceId, rawMessageId, row.reply_meta, [], reply.updated);
+      return;
+    }
+
     // Quick captures (in the app, or the founder messaging the bot) are intentional: skip the noise filter.
+    // So is a reply that also asks for something new.
     const isCapture = msg.source === "capture" || row.reply_meta?.capture === true;
-    if (!isCapture) {
+    if (!isCapture && !reply) {
       const verdict = await filterMessage(msg, ctx.ai);
       if (!verdict.actionable) {
         await withWorkspace(workspaceId, (db) =>
@@ -117,7 +126,7 @@ export async function processRawMessage(workspaceId: string, rawMessageId: strin
       return true;
     });
     if (!processed) return;
-    if (isCapture && msg.source === "whatsapp") await confirmOnWhatsApp(workspaceId, row.reply_meta, added);
+    if (row.reply_meta?.capture === true && msg.source === "whatsapp") await confirmOnWhatsApp(workspaceId, rawMessageId, row.reply_meta, added, reply?.updated ?? []);
   } catch (err) {
     if (err instanceof ModelRefusalError) {
       await withWorkspace(workspaceId, (db) =>
@@ -208,9 +217,78 @@ function tzOffsetMs(utcMs: number, timeZone: string): number {
   return asUtc - utcMs;
 }
 
-async function confirmOnWhatsApp(workspaceId: string, meta: any, added: string[]): Promise<void> {
+/**
+ * The WhatsApp side of processRawMessage: when the message quotes one that created
+ * tasks, the founder's and the task owner's replies change those tasks, and anyone
+ * else's reply is kept on them as a note. Returns null when this is not such a
+ * reply; `done: false` when the reply also asks for new work, so extraction still runs.
+ */
+async function applyReply(
+  workspaceId: string,
+  rawMessageId: string,
+  row: any,
+  msg: InboundMessage,
+  ctx: LoadedContext,
+): Promise<{ done: boolean; updated: string[] } | null> {
+  const quotedId = row.reply_meta?.quoted_external_id;
+  if (msg.source !== "whatsapp" || typeof quotedId !== "string" || !quotedId) return null;
+  const quoted = await withWorkspace(workspaceId, (db) => findQuoted(db, quotedId));
+  if (!quoted) return null;
+
+  const sender = replySender(row.reply_meta);
+  const allowed = quoted.tasks.filter((t) => canChange(t, sender));
+  // Only replies from people allowed to change a task are read for changes.
+  const reading = allowed.length
+    ? await interpretReply(
+        msg,
+        quoted.original,
+        allowed.map((t) => ({
+          id: t.id, title: t.title, details: t.details, status: t.status, owner: t.owner_name,
+          due: t.due_at ? new Date(t.due_at).toISOString() : null, priority: t.priority,
+        })),
+        ctx.ai,
+      )
+    : { updates: [], new_work: false };
+
+  const tz = ctx.ai.timezone;
+  const plans = quoted.tasks.map((task) => ({
+    task,
+    changes: allowed.includes(task)
+      ? planChanges(task, reading.updates.find((u) => u.task_id === task.id), {
+          fromMe: sender.fromMe, meId: ctx.meId, resolve: (n) => resolvePerson(ctx, n), parseDue: (d) => parseDue(d, tz),
+        })
+      : ({} as Changes),
+  }));
+  const who = sender.fromMe ? ctx.ai.ownerName : (msg.senderName || msg.sender || "Someone");
+  const nameOf = (id: string) => ctx.people.find((p) => p.id === id)?.name ?? null;
+  const done = !reading.new_work;
+
+  const updated = await withWorkspace(workspaceId, async (db) => {
+    // Another worker may have finished this message meanwhile: lock it and check.
+    const still = await db.query(`SELECT 1 FROM raw_messages WHERE id = $1 AND status = 'pending' FOR UPDATE`, [rawMessageId]);
+    if (!still.rowCount) return null;
+    const lines: string[] = [];
+    for (const { task, changes } of plans) {
+      await applyToTask(db, workspaceId, rawMessageId, task, changes, { who, when: msg.receivedAt, timeZone: tz, text: msg.body });
+      lines.push(`${task.title}: ${describeChanges(changes, nameOf, tz)}`);
+    }
+    if (done) await db.query(`UPDATE raw_messages SET status = 'processed' WHERE id = $1`, [rawMessageId]);
+    return lines;
+  });
+  if (!updated) return { done: true, updated: [] };
+  return { done, updated };
+}
+
+async function confirmOnWhatsApp(workspaceId: string, rawMessageId: string, meta: any, added: string[], updated: string[] = []): Promise<void> {
+  if (!meta?.phone_number_id || !meta?.from) return;
   const conn = await withWorkspace(workspaceId, (db) => getConnection<WhatsAppCredentials>(db, "whatsapp", meta.phone_number_id));
   if (!conn) return;
-  const text = added.length ? `Added:\n${added.map((t) => `• ${t}`).join("\n")}` : "I didn't find a task in that. Try something like: call Mom at 7 pm.";
-  await sendWhatsAppText(conn.credentials, meta.from, text, meta.message_id);
+  const bullets = (title: string, items: string[]) => (items.length ? `${title}\n${items.map((t) => `• ${t}`).join("\n")}` : null);
+  const text = [bullets("Updated:", updated), bullets("Added:", added)].filter(Boolean).join("\n\n")
+    || "I didn't find a task in that. Try something like: call Mom at 7 pm.";
+  const sentId = await sendWhatsAppText(conn.credentials, meta.from, text, meta.message_id);
+  // Replying to this confirmation should reach the same task(s) as replying to the message itself.
+  await withWorkspace(workspaceId, (db) =>
+    db.query(`UPDATE raw_messages SET reply_meta = reply_meta || $2 WHERE id = $1`, [rawMessageId, { confirm_message_id: sentId }]),
+  );
 }

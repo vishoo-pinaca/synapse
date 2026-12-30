@@ -4,6 +4,7 @@ Newest first. Each entry says what changed for people using Synapse and anything
 
 ## Unreleased
 
+- **WhatsApp replies update the task:** replying to a message that created a task (in a watched group, a one-to-one chat, or to the bot, including its "Added" confirmation) now updates that task instead of making a new one: done / in progress / waiting, a new due date, a new owner, priority. Only your replies and the task owner's (matched by the WhatsApp number in People) change anything; everyone else's reply is kept on the task as a note. The bot answers "Updated: ...". Migration 010 runs automatically; rebuild `worker` and `wa-bridge`.
 - **Gemini as an alternative AI:** set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` and Gemini model ids in `AI_MODEL_MAIN` / `AI_MODEL_FAST`. Same prompts, output checks and error messages as Claude. Claude stays the default; nothing changes for servers that do not set `AI_PROVIDER`.
 - **Hosted option: Vercel + Supabase + Railway** ([docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md)). New optional settings `DATABASE_CA_CERT` (TLS to a hosted database) and `DATABASE_POOL_MAX`. Migration 009 runs automatically; on Docker Compose it changes nothing visible.
 

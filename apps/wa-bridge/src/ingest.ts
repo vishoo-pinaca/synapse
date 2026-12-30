@@ -1,7 +1,7 @@
 // Stores the messages the user chose to share, and queues them for the task pipeline.
 import { withWorkspace } from "@ftm/db";
 import { inboundQueue, insertRawMessage } from "@ftm/integrations";
-import { chatKind, messageText, phoneOf, shouldRead, timestampOf, type MinimalMessage, type ReadRules } from "./filter.js";
+import { chatKind, messageText, phoneOf, quotedId, shouldRead, timestampOf, type MinimalMessage, type ReadRules } from "./filter.js";
 
 export async function ingestMessages(
   ws: string,
@@ -24,6 +24,9 @@ export async function ingestMessages(
         subjects.set(jid, subject);
       }
       const senderJid = group ? (m.key.participant ?? null) : jid;
+      // Privacy ids (@lid) carry no number; WhatsApp gives the phone JID alongside when it knows it.
+      const senderPhone = m.key.fromMe ? null : (phoneOf(senderJid) ?? (group ? phoneOf(m.key.participantAlt) : null));
+      const quoted = quotedId(m.message);
       const id = await withWorkspace(ws, async (db) => {
         const me = m.key.fromMe ? (await db.query(`SELECT name FROM people WHERE is_me`)).rows[0]?.name : null;
         return insertRawMessage(db, ws, {
@@ -36,7 +39,12 @@ export async function ingestMessages(
           body: text,
           receivedAt: timestampOf(m),
           // via bridge: replies are written by the person in WhatsApp itself.
-          replyMeta: { via: "bridge", chat: jid, group: group ? subject : null, message_id: m.key.id, from_me: !!m.key.fromMe, phone: phoneOf(jid) },
+          replyMeta: {
+            via: "bridge", chat: jid, group: group ? subject : null, message_id: m.key.id, from_me: !!m.key.fromMe, phone: phoneOf(jid),
+            sender_phone: senderPhone,
+            // A reply to an earlier message: the pipeline updates the task that message created.
+            ...(quoted ? { quoted_external_id: `bridge:${jid}:${quoted}` } : {}),
+          },
         });
       });
       if (id) {

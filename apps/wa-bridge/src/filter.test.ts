@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { chatKind, messageText, phoneOf, shouldRead } from "./filter.js";
+import { chatKind, messageText, phoneOf, quotedId, shouldRead } from "./filter.js";
 
 const rules = { watchedGroups: new Set(["123@g.us"]), includeDirect: false };
 const msg = (jid: string) => ({ key: { remoteJid: jid, id: "x" }, message: { conversation: "hi" } });
@@ -26,6 +26,15 @@ test("text from plain, extended, captions and disappearing messages", () => {
   assert.equal(messageText({ ephemeralMessage: { message: { conversation: "secret" } } }), "secret");
   assert.equal(messageText({ imageMessage: {} }), null);
   assert.equal(messageText({ reactionMessage: { text: "👍" } }), null);
+});
+
+test("the quoted message id of a reply", () => {
+  assert.equal(quotedId({ conversation: "hi" }), null);
+  assert.equal(quotedId({ extendedTextMessage: { text: "see link" } }), null);
+  assert.equal(quotedId({ extendedTextMessage: { text: "done", contextInfo: { stanzaId: "ABC1" } } }), "ABC1");
+  assert.equal(quotedId({ imageMessage: { caption: "paid", contextInfo: { stanzaId: "ABC2" } } }), "ABC2");
+  assert.equal(quotedId({ ephemeralMessage: { message: { extendedTextMessage: { text: "ok", contextInfo: { stanzaId: "ABC3" } } } } }), "ABC3");
+  assert.equal(quotedId(null), null);
 });
 
 test("phone numbers from JIDs", () => {
